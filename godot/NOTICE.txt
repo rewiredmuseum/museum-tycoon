@@ -1,0 +1,17 @@
+Re:Wired Museum Tycoon • Godot PC prototype
+
+All third-party names, trademarks and copyrights belong to their respective owners. Historical references imply no affiliation or endorsement. The artwork is illustrative. Star Tap and the BASIC exercises are museum activities.
+
+Historical reading
+Sinclair ZX81 and ZX Spectrum — Science Museum Group Collection
+Commodore 64, Computer Space, Pong and Space Invaders — The Strong National Museum of Play and Computer History Museum
+BASIC — Dartmouth College, BASIC at 50
+Coffee pot — University of Cambridge, https://www.cl.cam.ac.uk/coffee/qsf/coffee.html
+
+Built with Godot Engine. Engine copyright, MIT license and third-party notices:
+https://godotengine.org/license/
+https://godotengine.org/license/third-party/
+
+Windows: extract the ZIP and keep Rewired.exe beside Rewired.pck.
+Source: import project.godot in Godot 4.7.2 and press F5.
+Choose a purchase, then click a floor tile. Click a machine to inspect or repair. Escape cancels. Save writes one local slot.

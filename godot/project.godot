@@ -1,0 +1,10 @@
+config_version=5
+[application]
+config/name="Rewired Museum Tycoon"
+run/main_scene="res://Museum.tscn"
+[display]
+window/size/viewport_width=1366
+window/size/viewport_height=768
+window/stretch/mode="canvas_items"
+[rendering]
+renderer/rendering_method="gl_compatibility"
