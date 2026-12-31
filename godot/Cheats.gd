@@ -31,6 +31,7 @@ func enter(text):
 func run(action,quote=""):
 	game.select(-1)
 	game.popup.hide()
+	game.sound.say(action)
 	var result=call(action)
 	if action=="close": return
 	game.hint.text=("“%s”   •   "%quote if quote!="" else "")+result
@@ -63,7 +64,6 @@ func cash():
 
 func joshua():
 	game.funds+=1000
-	game.sound.greet()
 	return "GREETINGS, PROFESSOR FALKEN.   +£1,000"
 
 func fix():

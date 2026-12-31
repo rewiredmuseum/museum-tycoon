@@ -2,6 +2,15 @@ extends Node
 
 const SETTINGS="user://audio.cfg"
 const CUES=["click","closing","fault","fixed","hit","loss","miss","place","sale","win"]
+const LINES={
+	"joshua":preload("res://audio/joshua.wav"),
+	"fill":preload("res://audio/say_fill.wav"),
+	"cash":preload("res://audio/say_cash.wav"),
+	"fix":preload("res://audio/say_fix.wav"),
+	"upgrade":preload("res://audio/say_upgrade.wav"),
+	"coach":preload("res://audio/say_coach.wav"),
+	"close":preload("res://audio/say_close.wav"),
+	"wreck":preload("res://audio/say_wreck.wav")}
 var music=AudioStreamPlayer.new()
 var voice=AudioStreamPlayer.new()
 var effects={}
@@ -20,7 +29,6 @@ func _ready():
 	music.stream=preload("res://audio/after_hours.ogg")
 	music.stream.loop=true
 	add_child(voice)
-	voice.stream=preload("res://audio/joshua.wav")
 	voice.finished.connect(mix)
 	for cue in CUES:
 		var player=AudioStreamPlayer.new()
@@ -44,8 +52,10 @@ func mix():
 func cue(id):
 	if not muted and levels.Effects>0: effects[id].play()
 
-func greet():
-	if muted or levels.Speech==0: return
+func say(id):
+	# Computer-generated readings of the cheat quotes, see tools/voices.py.
+	if muted or levels.Speech==0 or not LINES.has(id): return
+	voice.stream=LINES[id]
 	voice.play()
 	mix()
 

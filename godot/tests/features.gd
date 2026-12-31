@@ -70,6 +70,9 @@ func run():
 	assert(g.ratings.mean()>poor and g.litter[g.site].is_empty())
 	g.cheats.run("upgrade")
 	assert(g.tiles.values().all(func(o): return o.level==2 or o.id in [2,3,5]))
+	for row in g.cheats.LIST:
+		g.sound.say(row[3])
+		assert(g.sound.voice.playing and g.sound.voice.stream==g.sound.LINES[row[3]])
 	# Every booking can be hosted in a full museum.
 	for id in g.events.KINDS:
 		g.popup.hide()

@@ -53,5 +53,5 @@ Click the stars for the breakdown and comments. Ratings change visitor demand.
 Bookings are offered from day 2 and take place the day after you accept.
 
 Testing tools
-Press ` or F1, then type a film quote or press a button. Quotes are short text
-references only. No film audio is needed for them.
+Press ` or F1, then type a film quote or press a button. The voices are
+computer-generated with Flite. No film audio is used.
