@@ -15,3 +15,12 @@ https://godotengine.org/license/third-party/
 Windows: extract the ZIP and keep Rewired.exe beside Rewired.pck.
 Source: import project.godot in Godot 4.7.2 and press F5.
 Choose a purchase, then click a floor tile. Click a machine to inspect or repair. Escape cancels. Save writes one local slot.
+
+3D edition
+Q and E orbit the camera. WASD pans. Mouse wheel zooms. Home resets.
+Press R during placement or while hovering an installed object to rotate it.
+The starter museum is empty. Buy coffee and snacks from Facilities.
+Beginner is the default. Click Beginner to enable Challenge.
+Exhibit shapes are stylised by category. Years refer to model or family
+introductions, which may predate UK distribution. Individual UK availability
+has not been independently confirmed. Display prices are game values.

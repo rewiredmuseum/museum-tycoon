@@ -1,11 +1,15 @@
 extends Node2D
 
 const ITEMS = ["Computer", "Arcade", "Plant", "Bench"]
-const COST = [90,150,15,25]
+const COST = [90,150,15,25,110]
 const DOOR = Vector2i(6,6)
 const SAVE = "user://estate.save"
-var art = []
-var frames = []
+const DATA=preload("res://Collection.gd").DATA
+var room=preload("res://Gallery.gd").new()
+var beginner=true
+var turn=0
+var chosen={}
+
 var tier = 0
 var challenge = ""
 var remaining = 0.0
@@ -68,15 +72,9 @@ func button(parent, title, action):
 	return b
 
 func _ready():
-	for skin in 5:
-		for frame in 2:
-			frames.append(load("res://art/guest%d%d.png"%[skin,frame]))
+	add_child(room)
 	popup.visibility_changed.connect(func(): challenge="")
-	tiles[Vector2i(2,2)]={"id":4,"level":0,"uses":0,"broken":false}
 	sites.append(tiles)
-	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	for id in ["homecomp","arcade","plant","bench"]:
-		art.append(load("res://art/"+id+".png"))
 	var bar = HBoxContainer.new()
 	add_child(bar)
 	bar.position = Vector2(40,15)
@@ -91,9 +89,14 @@ func _ready():
 	dock.position = Vector2(52,699)
 	dock.add_theme_constant_override("separation",9)
 	button(dock,"＋ Build catalogue",func(): catalogue(0))
-	button(dock,"Computers",func(): catalogue(0))
-	button(dock,"Arcade",func(): catalogue(1))
-	button(dock,"Furnishings",func(): catalogue(2))
+	button(dock,"Facilities",func(): catalogue(8))
+	button(dock,"Rotate",func(): select(6))
+	button(dock,"View ↻",func(): room.angle+=PI/2; room.orbit())
+	var difficulty=button(dock,"Beginner",func(): pass)
+	difficulty.tooltip_text="Click to switch between Beginner and Challenge"
+	difficulty.pressed.connect(func():
+		beginner=not beginner
+		difficulty.text="Beginner" if beginner else "Challenge")
 	button(dock,"Premises",premises)
 	button(dock,"Move",func(): select(4))
 	button(dock,"Sell",func(): select(5))
@@ -113,7 +116,12 @@ func _ready():
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint.modulate = Color("ffcf80")
 	select(-1)
+	var shade=ColorRect.new()
+	shade.size=Vector2(1366,768)
+	shade.color=Color("07182988")
+	add_child(shade)
 	add_child(popup)
+	popup.visibility_changed.connect(func(): shade.visible=popup.visible)
 	var panel = StyleBoxFlat.new()
 	panel.bg_color = Color("142735")
 	panel.set_corner_radius_all(14)
@@ -124,22 +132,39 @@ func _ready():
 
 func select(n):
 	tier=0
+	chosen={}
+	turn=0
 	tool=n
 	moving=null
-	hint.text=["Place computer","Place arcade","Place plant","Place bench","Pick an item to move","Sell for half price","Open the build catalogue or click a machine to play"][n]
+	hint.text=["Place computer","Place arcade","Place plant","Place bench","Pick an item to move","Sell for half price","Click an item to rotate","Q/E orbit   •   WASD pan   •   Wheel zoom   •   R rotate   •   Home reset"][n]
 	if n>=0: hint.text+="    •    Esc to cancel"
-
-func pos(t):
-	return Vector2(567+(t.x-t.y)*46.416,211.875+(t.x+t.y+1)*23.208)
 
 func _process(dt):
 	if challenge!="": tick_game(dt)
-	var m=get_local_mouse_position()-Vector2(567,211.875)
-	hover=Vector2i(Vector2(m.x/92.832+m.y/46.416,m.y/46.416-m.x/92.832).floor())
+	if not popup.visible:
+		var dx=int(Input.is_key_pressed(KEY_D))-int(Input.is_key_pressed(KEY_A))
+		var dz=int(Input.is_key_pressed(KEY_S))-int(Input.is_key_pressed(KEY_W))
+		room.angle+=(int(Input.is_key_pressed(KEY_E))-int(Input.is_key_pressed(KEY_Q)))*dt*1.6
+		room.focus=(room.focus+Vector3(dx,0,dz).rotated(Vector3.UP,room.angle)*dt*5).clamp(Vector3(-6,0,-4),Vector3(6,0,4))
+		room.orbit()
+		hover=room.pick(get_global_mouse_position(),tool in [-1,4,5,6] and moving==null)
 	if not popup.visible and speed>0:
 		simulate(dt*speed)
 	status.text="RE:WIRED   /   %s    £%d       •       DAY %d       •       %d VISITS       •       %s"%[SITES[site],funds,1+int(elapsed/60),visits,"PAUSED" if speed==0 else str(speed)+"×"]
-	queue_redraw()
+	room.sync(tiles,guests,hover)
+	var pending=null
+	if not popup.visible and hover!=DOOR and not tiles.has(hover) and Rect2i(0,0,12,7).has_point(hover):
+		if moving!=null:
+			pending=tiles[moving]
+		elif tool in [0,1,2,3,7]:
+			pending={"id":4 if tool==7 else tool,"level":tier,"broken":false}
+			pending.merge(chosen)
+	room.preview(pending,hover,turn)
+	if not popup.visible and tool==-1:
+		if tiles.has(hover):
+			var o=tiles[hover]
+			hint.text=o.get("name",NAMES[o.id][o.level])+("   •   Repair required" if o.broken else "   •   R to rotate")
+		elif hint.text.ends_with("rotate") or hint.text.ends_with("required"): select(-1)
 
 func simulate(dt):
 	elapsed+=dt
@@ -170,64 +195,43 @@ func simulate(dt):
 				obj.broken=obj.uses>=8+obj.level*4
 		if g.age>=8: guests.erase(g)
 
-func _draw():
-	draw_texture(preload("res://art/room.png"),Vector2.ZERO)
-	if Rect2i(0,0,12,7).has_point(hover):
-		var p=pos(hover)
-		var valid=hover!=DOOR and not tiles.has(hover)
-		if tool>=0 and tool<4 or moving!=null:
-			draw_colored_polygon([p+Vector2(-46,0),p+Vector2(0,-23),p+Vector2(46,0),p+Vector2(0,23)],Color("66ffda88") if valid else Color("fa555599"))
-			if valid:
-				var id=tool if moving==null else tiles[moving].id
-				if id<4: draw_texture(art[id],p-Vector2(72,140),Color(1,1,1,0.6))
-	var order=tiles.keys()
-	order.sort_custom(func(a,b): return pos(a).y<pos(b).y)
-	for t in order:
-		var item=tiles[t]
-		var at=pos(t)
-		if item.id==4:
-			draw_cafe(at,item.level)
-		else:
-			var tint=[Color.WHITE,Color("91ffed"),Color("ffca83")][item.level]
-			draw_texture(art[item.id],at-Vector2(72,140),tint)
-		if hover==t or item.broken:
-			var caption=NAMES[item.id][item.level]
-			if item.broken: caption="⚠ Repair  •  "+caption
-			draw_rect(Rect2(at-Vector2(106,118),Vector2(212,28)),Color("102538"))
-			draw_string(ThemeDB.fallback_font,at-Vector2(106,99),caption,HORIZONTAL_ALIGNMENT_CENTER,212,14,Color.WHITE)
-	for g in guests:
-		var at=pos(DOOR).lerp(pos(g.dest)+Vector2(-32,17),clampf(min(g.age,8-g.age)/3,0,1))
-		var sprite=frames[g.skin*2+int(g.age*6)%2]
-		draw_texture_rect(sprite,Rect2(at-Vector2(14,40),Vector2(28,42)),false)
-
 func _unhandled_input(event):
 	if event.is_action_pressed("ui_cancel"):
 		popup.hide()
 		select(-1)
 	if popup.visible: return
-	if event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT:
-		var target = hover
-		if tool == -1 or tool == 5 or (tool == 4 and moving == null):
-			var depth = -1
-			for t in tiles:
-				var local = get_local_mouse_position()-pos(t)
-				if abs(local.x)<29 and local.y<=8 and local.y>=-74 and pos(t).y>depth:
-					target=t
-					depth=pos(t).y
-		act(target)
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode==KEY_HOME:
+			room.focus=Vector3.ZERO
+			room.angle=.57
+			room.camera.size=12
+		if event.keycode==KEY_R:
+			if moving!=null or tool in [0,1,2,3,7]:
+				turn=(turn+1)%4
+				hint.text="Facing %d°   •   Click to place   •   R rotate   •   Esc cancel"%(turn*90)
+			elif tiles.has(hover): rotate_tile(hover)
+	if event is InputEventMouseButton and event.pressed:
+		if event.button_index==MOUSE_BUTTON_LEFT:
+			act(room.pick(event.position,tool in [-1,4,5,6] and moving==null))
+		elif event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+			room.camera.size=clampf(room.camera.size+(1 if event.button_index==MOUSE_BUTTON_WHEEL_DOWN else -1),5,20)
+
+func rotate_tile(t):
+	tiles[t].turn=(tiles[t].get("turn",0)+1)%4
 
 func act(t):
 	if not Rect2i(0,0,12,7).has_point(t) or t==DOOR: return
 	if tiles.has(t):
 		var o=tiles[t]
-		if o.id==4 and tool==5:
-			hint.text="The catering station can be moved or upgraded"
+		if tool==6:
+			rotate_tile(t)
 			return
 		if tool==5:
 			funds+=int(price_for(o.id,o.level)/2)
 			tiles.erase(t)
 		elif tool==4:
 			moving=t
+			turn=o.get("turn",0)
 			hint.text="Choose a vacant tile"
 			return
 		elif tool==-1 and (o.id<2 or o.id==4):
@@ -236,13 +240,16 @@ func act(t):
 		else: return
 	elif moving!=null:
 		tiles[t]=tiles[moving]
+		tiles[t].turn=turn
 		tiles.erase(moving)
-	elif tool>=0 and tool<4:
-		if funds<price_for(tool,tier):
+	elif tool in [0,1,2,3,7]:
+		var id=4 if tool==7 else tool
+		if funds<price_for(id,tier):
 			hint.text="Insufficient funds"
 			return
-		funds-=price_for(tool,tier)
-		tiles[t]={"id":tool,"level":tier,"uses":0,"broken":false}
+		funds-=price_for(id,tier)
+		tiles[t]={"id":id,"level":tier,"uses":0,"broken":false,"turn":turn}
+		tiles[t].merge(chosen)
 	select(-1)
 
 func show_menu(title):
@@ -287,13 +294,13 @@ func confirm_load():
 		popup.hide())
 
 func inspect_item(o):
-	show_menu(NAMES[o.id][o.level]+"   /   Level "+str(o.level+1))
+	show_menu(o.get("name",NAMES[o.id][o.level])+"   /   Level "+str(o.level+1))
 	var card=Label.new()
-	card.text=COFFEE if o.id==4 else HISTORY[o.id][o.level]
-	if o.id==0: card.text+="\n\nBASIC was developed at Dartmouth College in 1964\nby John Kemeny and Thomas Kurtz."
+	card.text=COFFEE if o.id==4 else o.get("fact",HISTORY[o.id][o.level])
+	if o.get("kind","Computers" if o.id==0 else "")=="Computers": card.text+="\n\nBASIC was developed at Dartmouth College in 1964\nby John Kemeny and Thomas Kurtz."
 	menu.add_child(card)
-	if o.id==0: button(menu,"Museum lesson   /   Learn BASIC",basic)
-	if o.id==1: button(menu,"Museum mini-game   /   Star Tap",arcade)
+	if o.get("kind","Computers" if o.id==0 else "")=="Computers": button(menu,"Museum lesson   /   Learn BASIC",basic)
+	if o.id==1 and o.get("kind","Arcade") in ["Arcade","Consoles","Pinball"]: button(menu,"Museum mini-game   /   Star Tap",arcade)
 	if o.id==4:
 		var rate=Label.new()
 		rate.text="Catering income   £%d per visitor"%[1,3,6][o.level]
@@ -301,7 +308,7 @@ func inspect_item(o):
 	if o.level<2:
 		var price=[180,420][o.level]
 		var detail="   +£2 per play" if o.id!=4 else "   £%d per guest"%[3,6][o.level]
-		var upgrade=button(menu,NAMES[o.id][o.level+1]+"   £"+str(price)+detail,func():
+		var upgrade=button(menu,("Upgrade display" if o.has("name") else NAMES[o.id][o.level+1])+"   £"+str(price)+detail,func():
 			funds-=price
 			o.level+=1
 			inspect_item(o))
@@ -319,7 +326,7 @@ func premises():
 		var option=button(menu,title,func():
 			if price:
 				funds-=price
-				sites.append({Vector2i(2,2):{"id":4,"level":0,"uses":0,"broken":false}})
+				sites.append({})
 			site=i
 			tiles=sites[i]
 			guests.clear()
@@ -327,60 +334,55 @@ func premises():
 			popup.hide())
 		option.disabled=i==site or i>sites.size() or funds<price
 
-func draw_cafe(at,level):
-	var width=48+level*14
-	var corner=at-Vector2(width/2,34)
-	draw_rect(Rect2(corner,Vector2(width,38)),Color("763f35"))
-	draw_rect(Rect2(corner+Vector2(3,4),Vector2(width-6,29)),Color("219184"))
-	draw_rect(Rect2(corner-Vector2(2,3),Vector2(width+4,7)),Color("ffdb90"))
-	draw_rect(Rect2(corner+Vector2(4,-28),Vector2(22,26)),Color("253143"))
-	draw_rect(Rect2(corner+Vector2(7,-25),Vector2(16,6)),Color("78efcb"))
-	draw_rect(Rect2(corner+Vector2(11,-13),Vector2(9,9)),Color.WHITE)
-	for i in 3:
-		draw_rect(Rect2(corner+Vector2(30+i*4,-10-i*2),Vector2(4,7+i*2)),Color("fa9246"))
-	if level>0:
-		for i in 8:
-			draw_rect(Rect2(corner+Vector2(i*width/8,-46),Vector2(width/8+1,14)),Color("ff735c") if i%2 else Color("fff2c7"))
-	if level==2:
-		draw_circle(at+Vector2(34,5),13,Color("ffe6aa"))
-		draw_circle(at+Vector2(34,4),5,Color("88442c"))
-	draw_string(ThemeDB.fallback_font,corner+Vector2(0,23),"CAFÉ" if level==2 else "☕",HORIZONTAL_ALIGNMENT_CENTER,width,13)
-
 func price_for(id,level):
 	return COST[id]+[0,180,600][level]
 
-func catalogue(category):
+func catalogue(category,page=0):
 	select(-1)
-	show_menu("BUILD   /   Choose an item      •      £%d"%funds)
-	var tabs=HBoxContainer.new()
+	var groups=DATA.keys()+["Facilities"]
+	var kind=groups[category]
+	show_menu("COLLECTIONS    /    "+kind+"      •      £"+str(funds))
+	popup.position=Vector2(232,79)
+	var tabs=GridContainer.new()
+	tabs.columns=5
 	menu.add_child(tabs)
-	for i in 3:
-		var tab=button(tabs,["Computers","Arcade","Furnishings"][i],func(): catalogue(i))
-		tab.disabled=i==category
-	for i in (2 if category==2 else 3):
-		var id=category+i if category==2 else category
-		var level=0 if category==2 else i
+	for i in groups.size():
+		button(tabs,groups[i],catalogue.bind(i)).disabled=i==category
+	var list=DATA.get(kind,["Plant|15|Decor","Bench|25|Seating","Coffee & snacks|110|Upgrade to a café"])
+	var grid=GridContainer.new()
+	grid.columns=2
+	menu.add_child(grid)
+	for i in range(page*10,min(list.size(),page*10+10)):
+		var parts=list[i].split("|")
+		var id=([2,3,4][i] if category==8 else (0 if category==0 else 1))
+		var level=0 if category==8 else i%3
+		var data={} if category==8 else {"kind":kind,"name":parts[0],"fact":parts[1]+"   /   "+kind+"\n"+parts[2]}
 		var cost=price_for(id,level)
-		var row=HBoxContainer.new()
-		menu.add_child(row)
-		var icon=TextureRect.new()
-		icon.texture=art[id]
-		icon.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
-		icon.custom_minimum_size=Vector2(72,90)
-		row.add_child(icon)
-		var info="Decor" if category==2 else "£%d per play   •   %d uses"%( [id+1+level*2,8+level*4] )
-		var pick=button(row,"%s     £%d\n%s"%[NAMES[id][level],cost,info],func():
-			select(id)
-			tier=level
-			hint.text="Place %s   •   £%d   •   Esc to cancel"%[NAMES[id][level],cost]
-			popup.hide())
-		pick.custom_minimum_size.x=330
-		pick.disabled=cost>funds
+		var title=parts[0]+"     £"+str(cost)+"\n"+(parts[2] if category==8 else parts[1]+"   •   Display "+str(level+1))
+		var item=button(grid,title,choose.bind(id,level,data))
+		item.custom_minimum_size=Vector2(414,60)
+		item.tooltip_text=parts[2]
+		item.disabled=cost>funds or (id==4 and tiles.values().any(func(o): return o.id==4))
+	var nav=HBoxContainer.new()
+	menu.add_child(nav)
+	button(nav,"Previous",catalogue.bind(category,page-1)).disabled=page==0
+	button(nav,"Next",catalogue.bind(category,page+1)).disabled=(page+1)*10>=list.size()
+	var label=Label.new()
+	label.text="   %d models   •   Introduction dates. UK availability may vary."%list.size()
+	nav.add_child(label)
+
+func choose(id,level,data):
+	select(-1)
+	tool=7 if id==4 else id
+	chosen=data
+	tier=level
+	hint.text="Place "+data.get("name",NAMES[id][level])+"   •   R rotate   •   Esc cancel"
+	popup.hide()
 
 func start_challenge(kind,seconds):
 	show_menu(kind)
 	challenge=kind
-	remaining=seconds
+	remaining=seconds*(2.5 if beginner else 1.0)
 	misses=0
 	round_index=0
 	clock=Label.new()
@@ -388,10 +390,10 @@ func start_challenge(kind,seconds):
 
 func tick_game(dt):
 	remaining-=dt
-	if remaining<=0 or misses>=3:
-		show_menu("Challenge failed   /   "+("Time expired" if remaining<=0 else "Three errors"))
+	if remaining<=0 or misses>=(6 if beginner else 3):
+		show_menu("Challenge failed   /   "+("Time expired" if remaining<=0 else "No lives left"))
 		return
-	clock.text="%.1fs left     •     %d lives"%[remaining,3-misses]
+	clock.text="%.1fs left     •     %d lives"%[remaining,(6 if beginner else 3)-misses]
 	if challenge=="Star Tap":
 		beat-=dt
 		if beat<=0:
@@ -410,8 +412,8 @@ func arcade():
 
 func next_star():
 	rng_target=(rng_target+randi_range(1,15))%16
-	beat=1.65-shots*0.075
-	menu.get_child(0).text="Star Tap   /   %d of 12   •   Hit ★ before it moves"%shots
+	beat=(3.5-shots*.18) if beginner else (1.65-shots*.075)
+	menu.get_child(0).text="Star Tap   /   %d of %d   •   Hit ★ before it moves"%[shots,6 if beginner else 12]
 	for i in 16:
 		board.get_child(i).text="★" if i==rng_target else ["✧","✦","·"].pick_random()
 
@@ -422,7 +424,7 @@ func hit(i):
 		tick_game(0)
 		return
 	shots+=1
-	if shots==12:
+	if shots==(6 if beginner else 12):
 		funds+=25
 		show_menu("Perfect reflexes!    +£25")
 	else: next_star()
@@ -441,7 +443,7 @@ func basic():
 			return
 		round_index+=1
 		input.clear()
-		if round_index==4:
+		if round_index==(3 if beginner else 4):
 			lesson+=1
 			funds+=30
 			show_menu("BASIC complete    +£30")
@@ -458,7 +460,8 @@ func problem():
 		["Predict the output of PRINT %d + %d * %d"%[a,b,c],str(a+b*c)],
 		["What prints?\n10 LET X = %d\n20 LET X = X * %d - %d\n30 PRINT X"%[a,b,c],str(a*b-c)],
 		["What prints?\n10 LET S = 0\n20 FOR I = 1 TO %d\n30 LET S = S + I * %d\n40 NEXT I\n50 PRINT S"%[a,b],str(int(a*(a+1)*b/2))]]
-	menu.get_child(0).text="BASIC   /   %d of 4\n%s"%[round_index+1,questions[round_index][0]]
+	menu.get_child(0).text="BASIC   /   %d of %d\n%s"%[round_index+1,3 if beginner else 4,questions[round_index][0]]
+	if beginner: menu.get_child(0).text+="\n"+['Example: PRINT "HELLO"',"Multiply first, then add.","Replace X with the starting value."][round_index]
 	answer=questions[round_index][1]
 
 const FAULTS=[
@@ -487,7 +490,7 @@ func repair(o,_step):
 				tick_game(0)
 				return
 			round_index+=1
-			if round_index==5:
+			if round_index==(3 if beginner else 5):
 				o.broken=false
 				o.uses=0
 				show_menu("Diagnostics passed   /   Machine restored")
@@ -495,4 +498,4 @@ func repair(o,_step):
 	fault_prompt()
 
 func fault_prompt():
-	menu.get_child(0).text="Repair   /   %d of 5    •    Wrong choice costs 4s\n%s"%[round_index+1,sequence[round_index][0]]
+	menu.get_child(0).text="Repair   /   %d of %d    •    Wrong choice costs 4s\n%s"%[round_index+1,3 if beginner else 5,sequence[round_index][0]]
