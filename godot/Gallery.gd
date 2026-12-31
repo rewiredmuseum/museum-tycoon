@@ -141,7 +141,9 @@ func model(o):
 		box(root,Vector3(0,.29,0),Vector3(.75,.58,.65),"845043")
 		box(root,Vector3(0,.6,0),Vector3(.88,.08,.78),MILK)
 		box(root,Vector3(0,.43,.33),Vector3(.45,.13,.025),accent)
-		if kind in ["Cameras","Cinema","Audio"]:
+		if o.get("name","").begins_with("Amstrad CPC"):
+			cpc(root,o.name.ends_with("464"),o.broken)
+		elif kind in ["Cameras","Cinema","Audio"]:
 			box(root,Vector3(0,.86,0),Vector3(.66,.41,.31),INK)
 			for i in (2 if kind!="Cameras" else 1):
 				var reel=MeshInstance3D.new()
@@ -161,7 +163,15 @@ func model(o):
 			if kind!="TV":
 				box(root,Vector3(0,.69,.26),Vector3(.56,.1,.19),accent)
 				for i in 6:box(root,Vector3(i*.08-.2,.75,.26),Vector3(.05,.025,.08),INK)
-	if o.broken:box(root,Vector3(0,1.8,0),Vector3(.22,.22,.22),"ff3825")
+	if o.broken:
+		var sign=Label3D.new()
+		sign.text="OUT OF ORDER"
+		sign.billboard=BaseMaterial3D.BILLBOARD_ENABLED
+		sign.modulate=Color("ff754e")
+		sign.outline_size=14
+		sign.pixel_size=.003
+		sign.position.y=root.get_meta("height")+.25
+		root.add_child(sign)
 	return root
 
 func sync(tiles,guests,t):
@@ -182,20 +192,22 @@ func sync(tiles,guests,t):
 	var index=0
 	for g in guests:
 		var dest=g.dest
-		var dir=models[dest].basis.z if models.has(dest) else Vector3.BACK
-		var goal=world(dest)+dir*(1.78 if tiles.get(dest,{}).get("kind")=="Pinball" else .74)
-		goal=goal.clamp(Vector3(-5.6,0,-3.1),Vector3(5.6,0,3.1))
+		var from=world(g.cell)
+		var step=world(g.next)-from
+		var phase=g.phase
+		var at=from+step*phase
+		if g.party==1: at+=Vector3(-step.z,0,step.x)*sin(phase*PI)*.09
 		for member in g.party:
 			if index>=people.size(): people.append(visitor())
 			var person=people[index]
 			var child=member>0 and (g.party==2 or member>1)
 			person.scale=Vector3.ONE*(.69 if child else 1.0)
-			var delta=Vector3((member%2-.5)*.46,0,int(member/2)*.44) if g.party>1 else Vector3.ZERO
-			var progress=clampf(min(g.age,8-g.age)/3,0,1)
-			person.position=world(Vector2i(6,6)).lerp(goal,progress)+delta
-			var direction=(goal-world(Vector2i(6,6)))*(1 if g.age<5 else -1) if progress<1 else -dir
-			person.rotation.y=atan2(direction.x,direction.z)
-			var stride=sin(g.age*10+member)*.45 if progress<1 else 0.0
+			var delta=Vector3((member%2-.5)*.49,0,(int(member/2)-.5)*.44) if g.party>1 else Vector3.ZERO
+			person.position=at+delta
+			var direction=step if g.cell!=g.next else world(dest)-at
+			person.rotation.y=lerp_angle(person.rotation.y,atan2(direction.x,direction.z),.22)
+			var stride=sin(g.age*10+member)*.45 if g.cell!=g.next else 0.0
+			person.position.y=.04*abs(stride)
 			person.get_child(0).rotation.x=stride
 			person.get_child(1).rotation.x=-stride
 			index+=1
@@ -264,3 +276,51 @@ func preview(o,t,turn):
 	ghost.visible=true
 	ghost.position=world(t)
 	ghost.rotation.y=turn*PI/2
+
+var scraps={}
+func rubbish(cells):
+	for t in scraps.keys():
+		if not cells.has(t):
+			scraps[t].queue_free()
+			scraps.erase(t)
+	for t in cells:
+		if scraps.has(t): continue
+		var group=Node3D.new()
+		add_child(group)
+		group.position=world(t)
+		scraps[t]=group
+		box(group,Vector3(0,.07,0),Vector3(.14,.13,.25),"cf4227").rotation.y=.62
+		box(group,Vector3(.17,.03,.1),Vector3(.18,.045,.16),MILK).rotation.y=-.38
+
+func cpc(root,tape,broken):
+	var body="33343b" if tape else "55565b"
+	box(root,Vector3(0,.9,-.14),Vector3(.61,.52,.39),"484b50")
+	box(root,Vector3(-.034,.91,.06),Vector3(.48,.4,.025),"181f23")
+	box(root,Vector3(-.034,.91,.076),Vector3(.425,.33,.01),"112f29" if tape else "183681")
+	if not broken:
+		var screen=Label3D.new()
+		screen.text="Amstrad  %dK Microcomputer\n\nBASIC %s\nReady\n█"%[64 if tape else 128,"1.0" if tape else "1.1"]
+		screen.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT
+		screen.font_size=22
+		screen.pixel_size=.001
+		screen.modulate=Color("72ff92" if tape else "ffed73")
+		screen.position=Vector3(-.04,.96,.084)
+		root.add_child(screen)
+	for i in 9:
+		box(root,Vector3(.248,.8+i*.025,.06),Vector3(.055,.01,.02),INK)
+	box(root,Vector3(0,.681,.22),Vector3(.84,.078,.26),body)
+	for row in 5:
+		for col in 14:
+			var cap="23242a"
+			if tape and col==0: cap="e23e31"
+			if tape and col==13: cap="48ad6c"
+			if tape and row==4: cap="348ec7"
+			box(root,Vector3(-.385+col*.041,.731,.142+row*.04),Vector3(.037,.022,.034),cap)
+	box(root,Vector3(-.15,.731,.34),Vector3(.26,.022,.024),INK)
+	if tape:
+		box(root,Vector3(.303,.73,.19),Vector3(.185,.02,.126),"14181f")
+		for x in [.26,.345]: box(root,Vector3(x,.745,.19),Vector3(.042,.012,.04),"858d96")
+		for i in 6: box(root,Vector3(.223+i*.032,.742,.3),Vector3(.028,.028,.065),"777b80")
+	else:
+		box(root,Vector3(.42,.686,.22),Vector3(.008,.019,.19),"13151a")
+		for i in 12: box(root,Vector3(.245+i%3*.045,.73,.15+int(i/3)*.045),Vector3(.038,.022,.038),"292932")

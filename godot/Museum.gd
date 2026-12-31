@@ -85,14 +85,18 @@ func _ready():
 	add_child(bar)
 	bar.position = Vector2(40,15)
 	bar.add_child(status)
-	status.custom_minimum_size.x = 880
+	status.custom_minimum_size.x = 725
+	bar.add_child(ledger)
+	ledger.custom_minimum_size.x=195
+	ledger.modulate=Color("ffc778")
 	status.add_theme_font_size_override("font_size",20)
+	bar.move_child(status,0)
 	status.modulate = Color("81edd6")
 	for n in [0,1,2,4]:
 		button(bar,"Pause" if n==0 else str(n)+"×",func(): speed=n)
 	var dock = HBoxContainer.new()
 	add_child(dock)
-	dock.position = Vector2(119,696)
+	dock.position = Vector2(48,696)
 	dock.add_theme_constant_override("separation",9)
 	button(dock,"＋ Build catalogue",func(): catalogue(0))
 	button(dock,"Facilities",func(): catalogue(8))
@@ -103,6 +107,7 @@ func _ready():
 	difficulty.pressed.connect(func():
 		beginner=not beginner
 		difficulty.text="Beginner" if beginner else "Challenge")
+	button(dock,"Office",office)
 	button(dock,"Premises",premises)
 	button(dock,"Move",func(): select(4))
 	button(dock,"Sell",func(): select(5))
@@ -134,6 +139,7 @@ func _ready():
 	panel.set_content_margin_all(24)
 	popup.add_theme_stylebox_override("panel",panel)
 	popup.add_child(menu)
+	menu.minimum_size_changed.connect(fit_menu.call_deferred)
 	popup.hide()
 
 func select(n):
@@ -151,12 +157,15 @@ func _process(dt):
 		var dx=int(Input.is_key_pressed(KEY_D))-int(Input.is_key_pressed(KEY_A))
 		var dz=int(Input.is_key_pressed(KEY_S))-int(Input.is_key_pressed(KEY_W))
 		room.angle+=(int(Input.is_key_pressed(KEY_E))-int(Input.is_key_pressed(KEY_Q)))*dt*1.6
-		room.focus=(room.focus+Vector3(dx,0,dz).rotated(Vector3.UP,room.angle)*dt*5).clamp(Vector3(-6,0,-4),Vector3(6,0,4))
+		room.focus=(room.focus+Vector3(dx,0,dz).rotated(Vector3.UP,room.angle)*dt*5).clamp(Vector3(-6,0,-4),Vector3(6,.6,4))
 		room.orbit()
 		hover=room.pick(get_global_mouse_position(),tool in [-1,4,5,6] and moving==null)
 	if not popup.visible and speed>0:
 		simulate(dt*speed)
 	status.text="RE:WIRED   /   %s    £%d       •       DAY %d       •       %d VISITS       •       %s"%[SITES[site],funds,1+int(elapsed/60),visits,"PAUSED" if speed==0 else str(speed)+"×"]
+	var costs=bills()
+	ledger.text="%02d:%02d    Bills £%d\n%d litter   •   %d faults"%[9+int(fmod(elapsed,60)/7.5),int(elapsed*8)%60,costs[0]+costs[1]+costs[2],litter[site].size(),tiles.values().filter(func(o): return o.broken).size()]
+	room.rubbish(litter[site])
 	room.sync(tiles,guests,hover)
 	var pending=null
 	if not popup.visible and hover!=DOOR and not tiles.has(hover) and Rect2i(0,0,12,7).has_point(hover):
@@ -174,35 +183,198 @@ func _process(dt):
 			hint.text=o.get("name",NAMES[o.id][o.level])+("   •   Repair required" if o.broken else "   •   R to rotate")
 		elif hint.text.ends_with("rotate") or hint.text.ends_with("required"): select(-1)
 
-func simulate(dt):
-	elapsed+=dt
+var staff=[false,false]
+var litter=[{}, {}, {}]
+var payroll=[0.0,0.0]
+var service=[0.0,0.0]
+var revenue=0
+var day_visits=0
+var report="No completed days yet."
+var ledger=Label.new()
+
+func day():
+	return 1+int(elapsed/60)
+
+func bills():
+	var rent=0
+	var power=0
+	var difficulty=mini(10,int((day()-1)/2))
 	for i in sites.size():
-		if i!=site and int(elapsed/5)!=int((elapsed-dt)/5):
+		rent+=[8,28,55][i]+difficulty*2
+		for o in sites[i].values():
+			power+=1
+			if o.id<2 or o.id==4:
+				power+=o.level+1+difficulty/3
+				if o.id==4: power+=2
+	return [rent,power,ceili(payroll[0]+payroll[1])]
+
+func earn(amount):
+	funds+=amount
+	revenue+=amount
+
+func close_day():
+	var costs=bills()
+	var total=costs[0]+costs[1]+costs[2]
+	funds-=total
+	report="Day %d   •   %d guests   •   £%d takings\nRent £%d     Power £%d     Wages £%d\nOperating result £%d     Balance £%d"%[day(),day_visits,revenue,costs[0],costs[1],costs[2],revenue-total,funds]
+	payroll=[0.0,0.0]
+	revenue=0
+	day_visits=0
+	show_menu("Closing time   /   Day %d"%day())
+	var summary=Label.new()
+	summary.text=report
+	menu.add_child(summary)
+	menu.get_child(1).text="Start next day"
+
+func office():
+	show_menu("Museum office   /   Day %d"%day())
+	var info=Label.new()
+	var costs=bills()
+	info.text="Takings £%d   •   %d visitors today\nRent £%d     Electricity £%d     Wages so far £%d\nAll sites billed at closing. Hiring costs accrue over time.\n\n%s\n\nCleaner collects litter. Technician restores machines."%[revenue,day_visits,costs[0],costs[1],costs[2],report]
+	menu.add_child(info)
+	for i in 2:
+		button(menu,("Dismiss " if staff[i] else "Hire ")+["cleaner   •   £10/day","technician   •   £18/day"][i],func():
+			staff[i]=not staff[i]
+			office())
+	button(menu,"Sweep this floor   •   %d pieces"%litter[site].size(),func():
+		litter[site].clear()
+		office())
+
+func maintain(dt):
+	for i in 2:
+		if not staff[i]: continue
+		payroll[i]+=dt*[10,18][i]/60.0
+		service[i]+=dt
+		if service[i]<[4,8][i]: continue
+		service[i]=0
+		for j in sites.size():
+			if i==0 and not litter[j].is_empty():
+				litter[j].erase(litter[j].keys()[0])
+				break
+			if i==1:
+				var broken=sites[j].values().filter(func(o): return o.broken)
+				if broken.size():
+					broken[0].broken=false
+					broken[0].uses=0
+					break
+
+const STEPS=[Vector2i.DOWN,Vector2i.RIGHT,Vector2i.UP,Vector2i.LEFT]
+
+func blocked(skip=null):
+	var taken={}
+	for t in tiles:
+		for cell in footprint(t,tiles[t],tiles[t].get("turn",0)): taken[cell]=true
+	for g in guests:
+		if g!=skip:
+			taken[g.cell]=true
+			taken[g.next]=true
+	return taken
+
+func stops(t):
+	if not tiles.has(t): return []
+	var o=tiles[t]
+	var facing=o.get("turn",0)
+	var cells=footprint(t,o,facing)
+	var result=[]
+	for cell in [cells.back(),t]:
+		for offset in [0,1,3,2]:
+			var dest=cell+STEPS[(facing+offset)%4]
+			if not cells.has(dest) and dest!=DOOR: result.append(dest)
+	return result
+
+func route(start,ends,taken):
+	var queue=[start]
+	var parent={start:start}
+	var steps=STEPS.duplicate()
+	steps.shuffle()
+	for cell in queue:
+		if ends.has(cell):
+			var path=[cell]
+			while path.front()!=start: path.push_front(parent[path.front()])
+			return path
+		for d in steps:
+			var next=cell+d
+			if not Rect2i(0,0,12,7).has_point(next) or parent.has(next) or taken.has(next): continue
+			parent[next]=cell
+			queue.append(next)
+	return []
+
+func admit():
+	var taken=blocked()
+	if taken.has(DOOR): return
+	var choices=tiles.keys()
+	choices.shuffle()
+	for t in choices:
+		if tiles[t].id>=2 or tiles[t].broken: continue
+		var path=route(DOOR,stops(t),taken)
+		if path.size()<2: continue
+		var party=[1,1,1,2,3,4].pick_random()
+		guests.append({"dest":t,"age":0.0,"party":party,"cell":DOOR,"next":path[1],"phase":0.0,"wait":0.0,"exit":false,"pace":randf_range(1.6,2.2),"jam":0.0})
+		visits+=party
+		day_visits+=party
+		earn((2+site)*party)
+		for item in tiles.values():
+			if item.id==4: earn(party*[1,3,6][item.level])
+		arrival=maxf(2.2,5-tiles.size()*.22)+litter[site].size()*.6
+		return
+
+func walk(g,dt):
+	g.age+=dt
+	if g.cell!=g.next:
+		g.phase+=dt*g.pace
+		if g.phase<1: return
+		g.cell=g.next
+		g.phase=0.0
+	if g.wait>0:
+		g.wait-=dt
+		return
+	if not tiles.has(g.dest) or tiles[g.dest].broken: g.exit=true
+	if not g.exit and stops(g.dest).has(g.cell):
+		var obj=tiles[g.dest]
+		earn(obj.id+1+obj.level*2)
+		obj.uses+=1
+		obj.broken=obj.uses>=maxi(6,16+obj.level*4-day())
+		if randf()<minf(.45,.1+.025*day()+.04*g.party): litter[site][g.cell]=true
+		g.exit=true
+		g.wait=randf_range(1.6,3.6)
+		return
+	if g.exit and g.cell==DOOR:
+		guests.erase(g)
+		return
+	var taken=blocked(g)
+	var path=route(g.cell,[DOOR] if g.exit else stops(g.dest),taken)
+	if path.size()>1:
+		g.next=path[1]
+		g.jam=0.0
+	else:
+		g.jam+=dt
+		if g.jam>2: g.exit=true
+		if g.jam>3:
+			# Step aside when two groups meet in a narrow passage.
+			for step in STEPS:
+				var side=g.cell+step
+				if Rect2i(0,0,12,7).has_point(side) and not taken.has(side):
+					g.next=side
+					g.jam=0.0
+					break
+		if g.jam>8: guests.erase(g)
+
+func simulate(dt):
+	maintain(dt)
+	for i in sites.size():
+		if i!=site and int(elapsed/5)!=int((elapsed+dt)/5):
 			for item in sites[i].values():
 				if item.id<2 and not item.broken:
-					funds+=2+item.level+i
+					earn(2+item.level+i)
+					item.uses+=1
+					item.broken=item.uses>=maxi(6,16+item.level*4-day())
 	arrival-=dt
-	var choices=[]
-	for t in tiles:
-		if tiles[t].id<2 and not tiles[t].broken: choices.append(t)
-	if arrival<=0 and choices.size()>0:
-		arrival=maxf(1.5,5-tiles.size()*0.25)
-		var party=[1,1,1,2,3,4].pick_random()
-		guests.append({"dest":choices.pick_random(),"age":0.0,"party":party})
-		visits+=party
-		funds+=(2+site)*party
-		for item in tiles.values():
-			if item.id==4: funds+=party*[1,3,6][item.level]
-	for g in guests.duplicate():
-		var old=g.age
-		g.age+=dt
-		if old<3 and g.age>=3 and tiles.has(g.dest):
-			var obj=tiles[g.dest]
-			if obj.id<2 and not obj.broken:
-				funds+=obj.id+1+obj.level*2
-				obj.uses+=1
-				obj.broken=obj.uses>=8+obj.level*4
-		if g.age>=8: guests.erase(g)
+	if arrival<=0:
+		arrival=.5
+		admit()
+	for g in guests.duplicate(): walk(g,dt)
+	if int((elapsed+dt)/60)>int(elapsed/60): close_day()
+	elapsed+=dt
 
 func _unhandled_input(event):
 	if event.is_action_pressed("ui_cancel"):
@@ -223,7 +395,7 @@ func _unhandled_input(event):
 		if event.button_index==MOUSE_BUTTON_LEFT:
 			act(room.pick(event.position,tool in [-1,4,5,6] and moving==null))
 		elif event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
-			room.camera.size=clampf(room.camera.size+(1 if event.button_index==MOUSE_BUTTON_WHEEL_DOWN else -1),5,20)
+			room.camera.size=clampf(room.camera.size+(1 if event.button_index==MOUSE_BUTTON_WHEEL_DOWN else -1),1.6,20)
 
 func footprint(t,o,angle):
 	var cells=[t]
@@ -240,6 +412,7 @@ func anchor(t):
 func fits(t,o,angle,ignore=null):
 	for cell in footprint(t,o,angle):
 		if cell==DOOR or not Rect2i(0,0,12,7).has_point(cell): return false
+		if guests.any(func(g): return g.cell==cell or g.next==cell): return false
 		var owner=anchor(cell)
 		if tiles.has(owner) and owner!=ignore: return false
 	return true
@@ -283,6 +456,9 @@ func migrate(floor_tiles):
 	return refund
 
 func act(t):
+	if tool==-1 and litter[site].has(t):
+		litter[site].erase(t)
+		return
 	if not Rect2i(0,0,12,7).has_point(t) or t==DOOR: return
 	if moving!=null:
 		if not fits(t,tiles[moving],turn,moving):
@@ -326,6 +502,11 @@ func act(t):
 		tiles[t].merge(chosen)
 	select(-1)
 
+func fit_menu():
+	if not popup.visible: return
+	popup.size=menu.get_combined_minimum_size()+Vector2(48,48)
+	popup.position=((Vector2(1366,768)-popup.size)/2).floor()
+
 func show_menu(title):
 	challenge=""
 	for child in menu.get_children():
@@ -343,13 +524,14 @@ func show_menu(title):
 	popup.custom_minimum_size.x=426
 	popup.show()
 	popup.reset_size()
+	fit_menu.call_deferred()
 
 func save_game():
 	var file=FileAccess.open(SAVE,FileAccess.WRITE)
 	if not file:
 		hint.text="Could not save"
 		return
-	file.store_var([funds,sites,visits,elapsed,lesson,site])
+	file.store_var([funds,sites,visits,elapsed,lesson,site,staff,litter,payroll,revenue,day_visits,report])
 	hint.text="Museum saved locally"
 
 func confirm_load():
@@ -359,6 +541,13 @@ func confirm_load():
 	show_menu("Replace current museum with saved game?")
 	button(menu,"Load museum",func():
 		var data=FileAccess.open(SAVE,FileAccess.READ).get_var()
+		staff=data[6] if data.size()>6 else [false,false]
+		litter=data[7] if data.size()>7 else [{},{},{}]
+		payroll=data[8] if data.size()>8 else [0.0,0.0]
+		revenue=data[9] if data.size()>9 else 0
+		day_visits=data[10] if data.size()>10 else 0
+		report=data[11] if data.size()>11 else "No completed days yet."
+		service=[0.0,0.0]
 		funds=data[0]
 		sites=data[1]
 		var refund=0
@@ -394,6 +583,16 @@ func inspect_item(o):
 			o.level+=1
 			inspect_item(o))
 		upgrade.disabled=funds<price
+	button(menu,"Examine in 3D",func():
+		popup.hide()
+		var t=tiles.find_key(o)
+		room.focus=room.world(t)
+		if o.get("kind")=="Pinball": room.focus+=Vector3.BACK.rotated(Vector3.UP,o.get("turn",0)*PI/2)*.5
+		room.focus.y=.23
+		room.angle=o.get("turn",0)*PI/2+.18
+		room.camera.size=2.9 if o.get("kind")=="Pinball" else 2.3
+		room.orbit()
+		hint.text="Wheel zoom   •   Q/E orbit   •   Home to return")
 
 func premises():
 	show_menu("Property office   /   £%d"%funds)
@@ -529,7 +728,7 @@ func hit(i):
 		return
 	shots+=1
 	if shots==(6 if beginner else 12):
-		funds+=25
+		earn(25)
 		show_menu("Perfect reflexes!    +£25")
 	else: next_star()
 
@@ -549,7 +748,7 @@ func basic():
 		input.clear()
 		if round_index==(3 if beginner else 4):
 			lesson+=1
-			funds+=30
+			earn(30)
 			show_menu("BASIC complete    +£30")
 		else: problem())
 	problem()

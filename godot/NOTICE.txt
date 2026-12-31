@@ -24,3 +24,11 @@ Beginner is the default. Click Beginner to enable Challenge.
 Exhibit shapes are stylised by category. Years refer to model or family
 introductions, which may predate UK distribution. Individual UK availability
 has not been independently confirmed. Display prices are game values.
+
+Operations
+Each 60-second day runs from 09:00 to 17:00 at normal speed.
+Office shows today's forecast and the last statement. Rent and electricity
+use the estate at closing. Wages accrue for time employed across all sites.
+Hire a cleaner or technician for automatic service, or click dropped rubbish
+and broken machines yourself. Increased litter slows new admissions.
+Select a working exhibit and choose Examine in 3D. Home resets the camera.
