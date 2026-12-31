@@ -32,3 +32,10 @@ use the estate at closing. Wages accrue for time employed across all sites.
 Hire a cleaner or technician for automatic service, or click dropped rubbish
 and broken machines yourself. Increased litter slows new admissions.
 Select a working exhibit and choose Examine in 3D. Home resets the camera.
+
+Computer screens are original static illustrations of representative startup
+states. Fonts, version text and artwork are approximate. No ROMs are included.
+The CPC 464 uses a green monitor, the CPC 6128 a colour monitor. The Amigas
+and Macintosh show disk prompts. The ST shows GEM, the PCW shows CP/M,
+the A310 shows an Arthur prompt and the Pi shows a Raspbian login.
+Media, firmware and configuration can change the display.

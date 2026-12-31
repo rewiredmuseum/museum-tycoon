@@ -81,7 +81,7 @@ func _ready():
 	orbit()
 
 func orbit():
-	camera.position=focus+Vector3.UP*.6+Vector3(sin(angle)*16,14,cos(angle)*16)
+	camera.position=focus+Vector3.UP*.6+Vector3(sin(angle)*16,lerpf(5,14,smoothstep(2.4,6,camera.size)),cos(angle)*16)
 	camera.look_at(focus+Vector3.UP*.6)
 	for wall in walls:
 		wall.visible=wall.basis.z.dot(camera.basis.z)>.01
@@ -137,32 +137,36 @@ func model(o):
 		for j in 3:
 			box(root,Vector3((j%3-1)*.19,.94,.34-.2*int(j/3)),Vector3(.08,.08,.08),MILK if j%2 else accent)
 		root.set_meta("height",1.65)
+		var title=o.get("name","Arcade")
+		if title in ["Sega Out Run","Sega Virtua Racing","Namco Ridge Racer","Sega Daytona USA"]:
+			dial(root,0,1.02,.34,.145,.06,INK)
+			dial(root,0,1.02,.38,.055,.04,accent)
+		else:
+			box(root,Vector3(-.22,1,.23),Vector3(.035,.21,.035),MILK)
+			dial(root,-.22,1.11,.23,.055,.085,"d32b34")
+		if not o.broken:
+			box(root,Vector3(0,1.18,-.032),Vector3(.54,.44,.016),"141b32")
+			for i in 8:
+				box(root,Vector3((i%4-1.5)*.104,1.28-.083*int(i/4),-.019),Vector3(.063,.032,.008),accent)
+			box(root,Vector3(0,1.03,-.019),Vector3(.13,.025,.008),MILK)
 	else:
 		box(root,Vector3(0,.29,0),Vector3(.75,.58,.65),"845043")
 		box(root,Vector3(0,.6,0),Vector3(.88,.08,.78),MILK)
 		box(root,Vector3(0,.43,.33),Vector3(.45,.13,.025),accent)
 		if o.get("name","").begins_with("Amstrad CPC"):
 			cpc(root,o.name.ends_with("464"),o.broken)
-		elif kind in ["Cameras","Cinema","Audio"]:
-			box(root,Vector3(0,.86,0),Vector3(.66,.41,.31),INK)
-			for i in (2 if kind!="Cameras" else 1):
-				var reel=MeshInstance3D.new()
-				var disc=CylinderMesh.new()
-				disc.top_radius=.15
-				disc.bottom_radius=.15
-				disc.height=.16
-				reel.mesh=disc
-				root.add_child(reel)
-				reel.rotation.x=PI/2
-				reel.position=Vector3(0 if kind=="Cameras" else i*.35-.175,1.16 if kind=="Cinema" else .86,.19)
-				reel.material_override=mats[MILK]
-				box(root,reel.position+Vector3(0,0,.09),Vector3(.12,.12,.03),INK)
 		else:
-			box(root,Vector3(0,.92,-.11),Vector3(.72,.56,.44),MILK if kind=="Computers" else INK)
-			box(root,Vector3(0,.93,.12),Vector3(.58,.39,.04),INK if o.broken else LIGHT)
-			if kind!="TV":
-				box(root,Vector3(0,.69,.26),Vector3(.56,.1,.19),accent)
-				for i in 6:box(root,Vector3(i*.08-.2,.75,.26),Vector3(.05,.025,.08),INK)
+			display_item(root,kind,o.get("name",["Sinclair ZX81","Sinclair ZX Spectrum","Commodore 64"][o.level]),accent,o.broken)
+	if o.has("name"):
+		var plate=Label3D.new()
+		plate.text=o.name
+		plate.font_size=32
+		plate.pixel_size=.0008
+		plate.outline_size=5
+		plate.position=Vector3(0,.43,.347)
+		if kind=="Arcade": plate.position=Vector3(0,1.56,.082)
+		if kind=="Pinball": plate.position=Vector3(0,.69,1.402)
+		root.add_child(plate)
 	if o.broken:
 		var sign=Label3D.new()
 		sign.text="OUT OF ORDER"
@@ -298,14 +302,7 @@ func cpc(root,tape,broken):
 	box(root,Vector3(-.034,.91,.06),Vector3(.48,.4,.025),"181f23")
 	box(root,Vector3(-.034,.91,.076),Vector3(.425,.33,.01),"112f29" if tape else "183681")
 	if not broken:
-		var screen=Label3D.new()
-		screen.text="Amstrad  %dK Microcomputer\n\nBASIC %s\nReady\n█"%[64 if tape else 128,"1.0" if tape else "1.1"]
-		screen.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT
-		screen.font_size=22
-		screen.pixel_size=.001
-		screen.modulate=Color("72ff92" if tape else "ffed73")
-		screen.position=Vector3(-.04,.96,.084)
-		root.add_child(screen)
+		crt(root,"Amstrad CPC 464" if tape else "Amstrad CPC 6128",Vector3(-.034,.91,.083),Vector2(.42,.322))
 	for i in 9:
 		box(root,Vector3(.248,.8+i*.025,.06),Vector3(.055,.01,.02),INK)
 	box(root,Vector3(0,.681,.22),Vector3(.84,.078,.26),body)
@@ -324,3 +321,176 @@ func cpc(root,tape,broken):
 	else:
 		box(root,Vector3(.42,.686,.22),Vector3(.008,.019,.19),"13151a")
 		for i in 12: box(root,Vector3(.245+i%3*.045,.73,.15+int(i/3)*.045),Vector3(.038,.022,.038),"292932")
+
+const BOOT={
+	"Sinclair ZX80":preload("res://art/screens/zx80.png"),
+	"Sinclair ZX81":preload("res://art/screens/zx81.png"),
+	"BBC Micro Model B":preload("res://art/screens/bbc.png"),
+	"Acorn Electron":preload("res://art/screens/electron.png"),
+	"Sinclair ZX Spectrum":preload("res://art/screens/spectrum.png"),
+	"ZX Spectrum +2":preload("res://art/screens/plus2.png"),
+	"ZX Spectrum +3":preload("res://art/screens/plus3.png"),
+	"Commodore VIC-20":preload("res://art/screens/vic.png"),
+	"Commodore 64":preload("res://art/screens/c64.png"),
+	"Commodore Amiga 500":preload("res://art/screens/a500.png"),
+	"Amiga 1200":preload("res://art/screens/a1200.png"),
+	"Atari 520ST":preload("res://art/screens/st.png"),
+	"Amstrad CPC 464":preload("res://art/screens/cpc464.png"),
+	"Amstrad CPC 6128":preload("res://art/screens/cpc6128.png"),
+	"Amstrad PCW 8256":preload("res://art/screens/pcw.png"),
+	"Dragon 32":preload("res://art/screens/dragon.png"),
+	"Oric-1":preload("res://art/screens/oric.png"),
+	"Acorn Archimedes A310":preload("res://art/screens/arch.png"),
+	"Apple Macintosh 128K":preload("res://art/screens/mac.png"),
+	"Raspberry Pi Model B":preload("res://art/screens/pi.png"),
+}
+
+func crt(root,title,at,dims):
+	if not BOOT.has(title): return
+	var glass=MeshInstance3D.new()
+	glass.name="BootScreen"
+	var face=QuadMesh.new()
+	face.size=dims
+	glass.mesh=face
+	var surface=StandardMaterial3D.new()
+	surface.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+	surface.albedo_texture=BOOT[title]
+	surface.texture_filter=BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	glass.material_override=surface
+	glass.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(glass)
+	glass.position=at
+
+func dial(root,x,y,z,r,h,color,flat=false):
+	var wheel=MeshInstance3D.new()
+	var disc=CylinderMesh.new()
+	disc.top_radius=r
+	disc.bottom_radius=r
+	disc.height=h
+	disc.radial_segments=24
+	wheel.mesh=disc
+	var surface=StandardMaterial3D.new()
+	surface.albedo_color=Color(color)
+	wheel.material_override=surface
+	root.add_child(wheel)
+	wheel.position=Vector3(x,y,z)
+	if not flat: wheel.rotation.x=PI/2
+
+func display_item(root,kind,title,accent,broken):
+	var black="181b23"
+	var silver="b6bec7"
+	var cream="d5ccb0"
+	var red="ea493d"
+	if kind=="Computers":
+		var mac=title.begins_with("Apple")
+		var compact=title.begins_with("Sinclair") or title=="Oric-1"
+		var case_color=black if compact else cream
+		if title=="Sinclair ZX80" or title=="Oric-1": case_color=MILK
+		if title=="Commodore 64": case_color="ae987e"
+		if title=="ZX Spectrum +2" or title=="Atari 520ST": case_color="99999e"
+		if title=="ZX Spectrum +3": case_color=black
+		var height=1.07 if mac else .924
+		box(root,Vector3(0,height,-.134),Vector3(.54 if mac else .69,.84 if mac else .55,.43),cream if mac or not compact else "414453")
+		box(root,Vector3(0,height,.087),Vector3(.49 if mac else .61,.44,.025),black)
+		if not broken: crt(root,title,Vector3(0,height,.103),Vector2(.456,.35) if mac else Vector2(.554,.416))
+		if mac: box(root,Vector3(.084,.77,.084),Vector3(.19,.018,.012),black)
+		if title=="Raspberry Pi Model B":
+			box(root,Vector3(0,.67,.244),Vector3(.32,.025,.19),"25864a")
+			box(root,Vector3(0,.701,.238),Vector3(.09,.044,.09),black)
+			for x in [-.14,.14]:box(root,Vector3(x,.71,.23),Vector3(.07,.073,.09),silver)
+			return
+		var width=.51 if compact else .82
+		box(root,Vector3(0,.68,.24),Vector3(width,.08,.244),case_color)
+		for row in 5:
+			for col in 14:
+				var cap="42414a" if compact or title in ["Commodore 64","BBC Micro Model B"] else "eee7d6"
+				if title=="BBC Micro Model B" and row==0: cap=red
+				if title=="Sinclair ZX81": cap="101216"
+				box(root,Vector3(width*(col-6.5)/15,.73,.163+row*.039),Vector3(width/16,.021,.032),cap)
+		if title.contains("Spectrum"):
+			for i in 4:
+				box(root,Vector3(width*.36+i*.014,.699,.364),Vector3(.013,.043,.008),[red,"ffd441","45da68","408ee9"][i]).rotation.z=-.42
+	elif kind=="Consoles":
+		var portable=title.contains("Game Boy") or title in ["Nintendo DS","Sega Game Gear","PlayStation Portable","Nintendo Switch"]
+		if portable:
+			var tall=title in ["Nintendo Game Boy","Game Boy Color"]
+			var width=.38 if tall else .74
+			var height=.59 if tall else .38
+			box(root,Vector3(0,.65+height/2,0),Vector3(width,height,.11),cream if tall else black)
+			box(root,Vector3(.0,1.045 if tall else .85,.061),Vector3(.29 if tall else .42,.235,.02),"98a94a" if tall else "41769a")
+			var x=width/2-.084
+			var y=.784 if tall else .84
+			for dims in [Vector3(.11,.035,.024),Vector3(.035,.11,.024)]:box(root,Vector3(-x,y,.078),dims,INK)
+			for i in 2:dial(root,x+i*.05-.025,y+.04*i,.08,.024,.03,red)
+			if title=="Nintendo Switch":
+				for side in [-1,1]:box(root,Vector3(.33*side,.84,.002),Vector3(.09,.38,.112),"27c4e7" if side<0 else red)
+		else:
+			var cube=title=="Nintendo GameCube"
+			var h=.38 if cube else .18
+			var color="593e8a" if cube else (silver if title in ["Sony PlayStation","Super Nintendo","Nintendo Entertainment System","Sega Dreamcast"] else black)
+			box(root,Vector3(0,.64+h/2,-.06),Vector3(.49 if cube else .68,h,.43),color)
+			if title.contains("Nintendo 64") or title.contains("Atari") or title.contains("Mega Drive") or title=="Super Nintendo":
+				box(root,Vector3(0,.65+h,-.1),Vector3(.32,.024,.05),INK)
+				box(root,Vector3(0,.74+h,-.1),Vector3(.255,.18,.04),"555963")
+			else:
+				dial(root,0,.65+h,-.06,.184,.022,"505263" if color==black else INK,true)
+			for j in 2:
+				box(root,Vector3(-.14+j*.28,.69,.275),Vector3(.235,.066,.106),"444758")
+				dial(root,-.077+j*.28,.73,.274,.022,.02,red,true)
+				for dims in [Vector3(.07,.016,.022),Vector3(.022,.016,.07)]:box(root,Vector3(-.2+j*.28,.73,.274),dims,black)
+	elif title.contains("Videostar"):
+		box(root,Vector3(0,.764,0),Vector3(.8,.24,.55),silver)
+		box(root,Vector3(-.09,.89,0),Vector3(.49,.024,.43),INK)
+		for i in 6: box(root,Vector3(-.27+i*.061,.76,.284),Vector3(.05,.064,.03),black)
+		box(root,Vector3(.226,.76,.284),Vector3(.2,.08,.028),INK)
+	elif kind=="TV":
+		var wood=title=="Bush TV22"
+		box(root,Vector3(0,.944,0),Vector3(.78,.61,.48),"854630" if wood else "454858")
+		box(root,Vector3(-.064,.954,.25),Vector3(.583,.48,.023),black)
+		for i in 7:
+			box(root,Vector3(-.295+.077*i,.95,.266),Vector3(.077,.426,.011),black if broken else ["eeeeee","e9d963","54d7d1","5ac070","c863a4","db5855","4257ba"][i])
+		for y in [.89,1.08]: dial(root,.306,y,.27,.052,.058,silver)
+		for i in 5:box(root,Vector3(.302,.737+i*.019,.25),Vector3(.096,.008,.02),black)
+	elif kind=="Cameras" or kind=="Cinema":
+		var movie=kind=="Cinema"
+		var vintage=movie and (title.contains("Bolex") or title.contains("Brownie"))
+		box(root,Vector3(0,.845,0),Vector3(.39 if movie else .6,.38,.37 if movie else .23),black)
+		box(root,Vector3(0,1.03,0),Vector3(.43 if movie else .61,.064,.234),silver)
+		box(root,Vector3(0,1.092,0),Vector3(.19,.082,.145),INK)
+		dial(root,.2 if not movie else .13,1.086,0,.056,.054,silver,true)
+		for i in 4:dial(root,0,.85,.19+i*.05,[.175,.154,.139,.103][i],.066,[silver,black,INK,"162c43"][i])
+		dial(root,-.034,.891,.377,.02,.009,"85b6c9")
+		if vintage:
+			for x in [-.153,.153]:
+				dial(root,x,1.22,0,.15,.1,silver)
+				dial(root,x,1.22,.06,.043,.035,black)
+	elif kind=="Audio":
+		if title.contains("CDP-101") or title.contains("D-50"):
+			box(root,Vector3(0,.726,0),Vector3(.72,.17,.46),black)
+			box(root,Vector3(-.128,.74,.24),Vector3(.39,.069,.02),"474650")
+			box(root,Vector3(.182,.75,.24),Vector3(.147,.04,.022),LIGHT if not broken else INK)
+			for i in 4:box(root,Vector3(.113+i*.048,.696,.24),Vector3(.032,.022,.025),silver)
+			if title.contains("D-50"):dial(root,0,.825,0,.2,.02,INK,true)
+		elif title.contains("DX7") or title.contains("808"):
+			box(root,Vector3(0,.703,0),Vector3(.85,.125,.49),black)
+			for i in 24:
+				var x=(i-11.5)*.033
+				var piano=title.contains("DX7")
+				box(root,Vector3(x,.78,.114),Vector3(.03,.023,.225 if piano else .09),MILK if piano else [red,"f39745","f8ce55",cream][int(i/6)])
+				if piano and i%7 in [0,1,3,4,5]:box(root,Vector3(x+.016,.801,.069),Vector3(.019,.023,.128),INK)
+				if i%2==0:dial(root,x,.8,-.12,.022,.058,accent,true)
+		elif title.contains("Technics") or title.contains("Dansette"):
+			box(root,Vector3(0,.714,0),Vector3(.79,.145,.604),silver)
+			for i in 3:dial(root,-.077,.798+i*.015,0,[.27,.248,.068][i],.018,[INK,black,red][i],true)
+			box(root,Vector3(.226,.854,0),Vector3(.026,.022,.4),INK).rotation.y=-.3
+		elif title.contains("iPod"):
+			box(root,Vector3(0,.939,0),Vector3(.35,.59,.09),MILK)
+			box(root,Vector3(0,1.096,.05),Vector3(.288,.19,.02),"97a9a2")
+			dial(root,0,.82,.054,.123,.02,silver)
+			dial(root,0,.82,.069,.055,.014,MILK)
+		else:
+			var walk=title.contains("Walkman")
+			box(root,Vector3(0,.877,0),Vector3(.44,.47,.16),"305693" if walk else silver)
+			box(root,Vector3(0,.9,.089),Vector3(.35,.21,.025),black)
+			for x in [-.088,.088]:dial(root,x,.9,.11,.045,.02,MILK)
+			for i in 5:box(root,Vector3(-.14+i*.07,.704,.093),Vector3(.058,.042,.04),red if i==0 else INK)
