@@ -63,7 +63,7 @@ func button(parent, title, action):
 	b.focus_mode = Control.FOCUS_NONE
 	for state in ["normal","hover","pressed"]:
 		var style = StyleBoxFlat.new()
-		style.bg_color = Color("294455") if state=="normal" else Color("a05032")
+		style.bg_color = Color("294455") if state=="normal" else Color("116c70")
 		style.set_corner_radius_all(7)
 		style.content_margin_left = 13
 		style.content_margin_right = 13
@@ -75,6 +75,12 @@ func _ready():
 	add_child(room)
 	popup.visibility_changed.connect(func(): challenge="")
 	sites.append(tiles)
+	for band in [Vector2(0,70),Vector2(650,118)]:
+		var bg=ColorRect.new()
+		bg.position.y=band.x
+		bg.size=Vector2(1366,band.y)
+		bg.color=Color("102130")
+		add_child(bg)
 	var bar = HBoxContainer.new()
 	add_child(bar)
 	bar.position = Vector2(40,15)
@@ -86,7 +92,7 @@ func _ready():
 		button(bar,"Pause" if n==0 else str(n)+"×",func(): speed=n)
 	var dock = HBoxContainer.new()
 	add_child(dock)
-	dock.position = Vector2(52,699)
+	dock.position = Vector2(119,696)
 	dock.add_theme_constant_override("separation",9)
 	button(dock,"＋ Build catalogue",func(): catalogue(0))
 	button(dock,"Facilities",func(): catalogue(8))
@@ -159,8 +165,10 @@ func _process(dt):
 		elif tool in [0,1,2,3,7]:
 			pending={"id":4 if tool==7 else tool,"level":tier,"broken":false}
 			pending.merge(chosen)
+	if pending!=null and not fits(hover,pending,turn,moving): pending=null
 	room.preview(pending,hover,turn)
 	if not popup.visible and tool==-1:
+		hover=anchor(hover)
 		if tiles.has(hover):
 			var o=tiles[hover]
 			hint.text=o.get("name",NAMES[o.id][o.level])+("   •   Repair required" if o.broken else "   •   R to rotate")
@@ -179,11 +187,12 @@ func simulate(dt):
 		if tiles[t].id<2 and not tiles[t].broken: choices.append(t)
 	if arrival<=0 and choices.size()>0:
 		arrival=maxf(1.5,5-tiles.size()*0.25)
-		guests.append({"dest":choices.pick_random(),"age":0.0,"skin":visits%5})
-		visits+=1
-		funds+=2+site
+		var party=[1,1,1,2,3,4].pick_random()
+		guests.append({"dest":choices.pick_random(),"age":0.0,"party":party})
+		visits+=party
+		funds+=(2+site)*party
 		for item in tiles.values():
-			if item.id==4: funds+=[1,3,6][item.level]
+			if item.id==4: funds+=party*[1,3,6][item.level]
 	for g in guests.duplicate():
 		var old=g.age
 		g.age+=dt
@@ -204,7 +213,7 @@ func _unhandled_input(event):
 		if event.keycode==KEY_HOME:
 			room.focus=Vector3.ZERO
 			room.angle=.57
-			room.camera.size=12
+			room.camera.size=14.6
 		if event.keycode==KEY_R:
 			if moving!=null or tool in [0,1,2,3,7]:
 				turn=(turn+1)%4
@@ -216,11 +225,80 @@ func _unhandled_input(event):
 		elif event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
 			room.camera.size=clampf(room.camera.size+(1 if event.button_index==MOUSE_BUTTON_WHEEL_DOWN else -1),5,20)
 
+func footprint(t,o,angle):
+	var cells=[t]
+	if o.get("kind")=="Pinball":
+		cells.append(t+[Vector2i.DOWN,Vector2i.RIGHT,Vector2i.UP,Vector2i.LEFT][angle%4])
+	return cells
+
+func anchor(t):
+	if tiles.has(t): return t
+	for origin in tiles:
+		if t in footprint(origin,tiles[origin],tiles[origin].get("turn",0)): return origin
+	return t
+
+func fits(t,o,angle,ignore=null):
+	for cell in footprint(t,o,angle):
+		if cell==DOOR or not Rect2i(0,0,12,7).has_point(cell): return false
+		var owner=anchor(cell)
+		if tiles.has(owner) and owner!=ignore: return false
+	return true
+
 func rotate_tile(t):
-	tiles[t].turn=(tiles[t].get("turn",0)+1)%4
+	var next=(tiles[t].get("turn",0)+1)%4
+	if fits(t,tiles[t],next,t): tiles[t].turn=next
+	else: hint.text="Rotation blocked • Move the table to a clear pair of tiles"
+
+func migrate(floor_tiles):
+	# Keep every original anchor reserved when expanding single-tile tables.
+	var used=floor_tiles.duplicate()
+	var refund=0
+	for t in floor_tiles.keys():
+		var o=floor_tiles[t]
+		if o.get("kind")!="Pinball": continue
+		var placed=false
+		var candidates=[t]
+		for x in 12:
+			for y in 7:
+				var alt=Vector2i(x,y)
+				if alt!=DOOR and not used.has(alt): candidates.append(alt)
+		for origin in candidates:
+			for step in 4:
+				var angle=(o.get("turn",0)+step)%4
+				var second=footprint(origin,o,angle)[1]
+				if used.has(second) or second==DOOR or not Rect2i(0,0,12,7).has_point(second): continue
+				floor_tiles.erase(t)
+				used.erase(t)
+				floor_tiles[origin]=o
+				used[origin]=o
+				used[second]=o
+				o.turn=angle
+				placed=true
+				break
+			if placed: break
+		if not placed:
+			floor_tiles.erase(t)
+			used.erase(t)
+			refund+=price_for(o.id,o.level)
+	return refund
 
 func act(t):
 	if not Rect2i(0,0,12,7).has_point(t) or t==DOOR: return
+	if moving!=null:
+		if not fits(t,tiles[moving],turn,moving):
+			hint.text="Blocked • Choose clear floor space or press R"
+			return
+		var moved=tiles[moving]
+		tiles.erase(moving)
+		moved.turn=turn
+		tiles[t]=moved
+		select(-1)
+		return
+	if tool in [0,1,2,3,7]:
+		if not fits(t,chosen,turn):
+			hint.text="Blocked • Choose clear floor space or press R"
+			return
+	else: t=anchor(t)
 	if tiles.has(t):
 		var o=tiles[t]
 		if tool==6:
@@ -238,10 +316,6 @@ func act(t):
 			if o.broken: repair(o,0)
 			else: inspect_item(o)
 		else: return
-	elif moving!=null:
-		tiles[t]=tiles[moving]
-		tiles[t].turn=turn
-		tiles.erase(moving)
 	elif tool in [0,1,2,3,7]:
 		var id=4 if tool==7 else tool
 		if funds<price_for(id,tier):
@@ -260,8 +334,11 @@ func show_menu(title):
 	var label=Label.new()
 	label.text=title
 	label.modulate=Color("ffcf80")
+	label.add_theme_font_size_override("font_size",19)
 	menu.add_child(label)
-	button(menu,"Close",popup.hide)
+	var close=button(menu,"Close   ×",popup.hide)
+	close.size_flags_horizontal=Control.SIZE_SHRINK_END
+	menu.add_theme_constant_override("separation",8)
 	popup.position=Vector2(440,96)
 	popup.custom_minimum_size.x=426
 	popup.show()
@@ -284,6 +361,9 @@ func confirm_load():
 		var data=FileAccess.open(SAVE,FileAccess.READ).get_var()
 		funds=data[0]
 		sites=data[1]
+		var refund=0
+		for floor_tiles in sites: refund+=migrate(floor_tiles)
+		funds+=refund
 		site=data[5]
 		tiles=sites[site]
 		visits=data[2]
@@ -291,6 +371,7 @@ func confirm_load():
 		lesson=data[4]
 		guests.clear()
 		select(-1)
+		if refund: hint.text="No space for some old pinball tables • £%d refunded"%refund
 		popup.hide())
 
 func inspect_item(o):
@@ -342,16 +423,36 @@ func catalogue(category,page=0):
 	var groups=DATA.keys()+["Facilities"]
 	var kind=groups[category]
 	show_menu("COLLECTIONS    /    "+kind+"      •      £"+str(funds))
-	popup.position=Vector2(232,79)
+	popup.position=Vector2(145,72)
+	var heading=HBoxContainer.new()
+	menu.add_child(heading)
+	var caption=menu.get_child(0)
+	var close=menu.get_child(1)
+	caption.reparent(heading)
+	close.reparent(heading)
+	caption.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	var body=HBoxContainer.new()
+	body.add_theme_constant_override("separation",20)
+	menu.add_child(body)
 	var tabs=GridContainer.new()
-	tabs.columns=5
-	menu.add_child(tabs)
+	tabs.columns=1
+	body.add_child(tabs)
 	for i in groups.size():
-		button(tabs,groups[i],catalogue.bind(i)).disabled=i==category
+		var tab=button(tabs,groups[i],catalogue.bind(i))
+		tab.custom_minimum_size.x=144
+		if i==category:
+			tab.add_theme_color_override("font_color",Color("7bffda"))
+			tab.text="▸  "+groups[i]
 	var list=DATA.get(kind,["Plant|15|Decor","Bench|25|Seating","Coffee & snacks|110|Upgrade to a café"])
 	var grid=GridContainer.new()
 	grid.columns=2
-	menu.add_child(grid)
+	grid.add_theme_constant_override("h_separation",10)
+	grid.add_theme_constant_override("v_separation",10)
+	body.add_child(grid)
+	var fact=Label.new()
+	fact.text="Hover for history   •   Prices are in-game values"
+	fact.modulate=Color("84dbce")
+	menu.add_child(fact)
 	for i in range(page*10,min(list.size(),page*10+10)):
 		var parts=list[i].split("|")
 		var id=([2,3,4][i] if category==8 else (0 if category==0 else 1))
@@ -360,15 +461,18 @@ func catalogue(category,page=0):
 		var cost=price_for(id,level)
 		var title=parts[0]+"     £"+str(cost)+"\n"+(parts[2] if category==8 else parts[1]+"   •   Display "+str(level+1))
 		var item=button(grid,title,choose.bind(id,level,data))
-		item.custom_minimum_size=Vector2(414,60)
-		item.tooltip_text=parts[2]
+		item.custom_minimum_size=Vector2(414,78)
+		item.alignment=HORIZONTAL_ALIGNMENT_LEFT
+		item.add_theme_font_size_override("font_size",15)
+		if kind=="Pinball": item.text+="   •   1 × 2 tiles"
+		item.mouse_entered.connect(func(): fact.text=parts[2])
 		item.disabled=cost>funds or (id==4 and tiles.values().any(func(o): return o.id==4))
 	var nav=HBoxContainer.new()
 	menu.add_child(nav)
 	button(nav,"Previous",catalogue.bind(category,page-1)).disabled=page==0
 	button(nav,"Next",catalogue.bind(category,page+1)).disabled=(page+1)*10>=list.size()
 	var label=Label.new()
-	label.text="   %d models   •   Introduction dates. UK availability may vary."%list.size()
+	label.text="   Page %d / %d     •     %d items     •     UK availability may vary."%[page+1,ceili(list.size()/10.0),list.size()]
 	nav.add_child(label)
 
 func choose(id,level,data):

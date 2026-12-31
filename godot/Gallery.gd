@@ -22,7 +22,7 @@ func box(parent,at,dims,col):
 		m.albedo_color=Color(col)
 		if col==LIGHT:
 			m.emission_enabled=true
-			m.emission=Color(col)
+			m.emission=Color(col)*.25
 		mats[col]=m
 	mesh.material_override=mats[col]
 	parent.add_child(mesh)
@@ -35,7 +35,7 @@ func world(t):
 func _ready():
 	add_child(camera)
 	camera.projection=Camera3D.PROJECTION_ORTHOGONAL
-	camera.size=12
+	camera.size=14.6
 	camera.current=true
 	var env=WorldEnvironment.new()
 	env.environment=Environment.new()
@@ -43,17 +43,18 @@ func _ready():
 	env.environment.background_color=Color("142334")
 	env.environment.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
 	env.environment.ambient_light_color=Color("d3e1ff")
-	env.environment.ambient_light_energy=0.65
+	env.environment.ambient_light_energy=0.48
 	add_child(env)
 	var sun=DirectionalLight3D.new()
 	sun.rotation_degrees=Vector3(-58,-28,0)
+	sun.light_energy=.52
 	sun.shadow_enabled=true
 	sun.directional_shadow_max_distance=38
 	add_child(sun)
 	box(self,Vector3(0,-0.24,0),Vector3(12.18,.36,7.18),"75473f")
 	for x in 12:
 		for y in 7:
-			var c=["dba371","efbc85","e6b37b"][(x+2*y)%3]
+			var c=["bc865e","c89469","ce9c72"][(x+2*y)%3]
 			box(self,world(Vector2i(x,y))-Vector3.UP*.05,Vector3(.99,.1,.99),"218e90" if x==6 and y==6 else c)
 	for i in 4:
 		var wall=Node3D.new()
@@ -80,8 +81,8 @@ func _ready():
 	orbit()
 
 func orbit():
-	camera.position=focus+Vector3(sin(angle)*16,14,cos(angle)*16)
-	camera.look_at(focus)
+	camera.position=focus+Vector3.UP*.6+Vector3(sin(angle)*16,14,cos(angle)*16)
+	camera.look_at(focus+Vector3.UP*.6)
 	for wall in walls:
 		wall.visible=wall.basis.z.dot(camera.basis.z)>.01
 
@@ -93,7 +94,8 @@ func pick(mouse,objects):
 	if objects:
 		var dist=INF
 		for t in models:
-			var bounds=AABB(world(t)-Vector3(.39,0,.39),Vector3(.78,models[t].get_meta("height"),.78))
+			var end=models[t].get_meta("end",Vector3.ZERO)
+			var bounds=AABB(world(t)+end.min(Vector3.ZERO)-Vector3(.39,0,.39),Vector3(.78,models[t].get_meta("height"),.78)+end.abs())
 			var hit=bounds.intersects_ray(start,ray)
 			if hit!=null and hit.distance_to(start)<dist:
 				dist=hit.distance_to(start)
@@ -124,14 +126,15 @@ func model(o):
 		if o.level>0:
 			for x in [-.4,.4]:box(root,Vector3(x,1,-.24),Vector3(.04,.8,.04),INK)
 			for i in 8:box(root,Vector3(i*.12-.42,1.4,0),Vector3(.12,.09,.82),MILK if i%2 else "e45844")
-	elif kind in ["Arcade","Pinball"]:
-		var pin=kind=="Pinball"
+	elif kind=="Pinball":
+		pinball(root,accent,o.broken)
+	elif kind=="Arcade":
 		box(root,Vector3(0,.42,0),Vector3(.67,.84,.83),accent)
-		box(root,Vector3(0,1.18,-.29),Vector3(.69,.8,.28 if pin else .44),INK)
+		box(root,Vector3(0,1.18,-.29),Vector3(.69,.8,.44),INK)
 		box(root,Vector3(0,1.18,-.06),Vector3(.55,.45,.04),LIGHT if not o.broken else INK)
 		box(root,Vector3(0,1.56,-.19),Vector3(.76,.17,.53),accent)
 		box(root,Vector3(0,.86,.15),Vector3(.72,.09,.68),INK)
-		for j in (8 if pin else 3):
+		for j in 3:
 			box(root,Vector3((j%3-1)*.19,.94,.34-.2*int(j/3)),Vector3(.08,.08,.08),MILK if j%2 else accent)
 		root.set_meta("height",1.65)
 	else:
@@ -171,24 +174,80 @@ func sync(tiles,guests,t):
 			var obj=model(tiles[cell])
 			obj.position=world(cell)
 			obj.rotation.y=tiles[cell].get("turn",0)*PI/2
+			if tiles[cell].get("kind")=="Pinball": obj.set_meta("end",obj.basis.z)
 			obj.set_meta("key",hash(tiles[cell]))
 			models[cell]=obj
 	marker.visible=Rect2i(0,0,12,7).has_point(t)
 	marker.position=world(t)
-	while people.size()>guests.size():people.pop_back().queue_free()
-	for i in guests.size():
-		var g=guests[i]
-		if i>=people.size():
-			var person=Node3D.new()
-			add_child(person)
-			people.append(person)
-			box(person,Vector3(0,.42,0),Vector3(.32,.38,.22),["358fa2","e86857","fdba4d"][i%3])
-			box(person,Vector3(0,.75,0),Vector3(.26,.29,.26),"e6a470")
-			box(person,Vector3(0,.87,0),Vector3(.29,.1,.29),INK)
-			for x in [-.09,.09]:box(person,Vector3(x,.14,0),Vector3(.12,.28,.15),INK)
-		var goal=world(g.dest)+Vector3(0,0,.55)
-		people[i].position=world(Vector2i(6,6)).lerp(goal,clampf(min(g.age,8-g.age)/3,0,1))
-		people[i].position.y=.035*abs(sin(g.age*9))
+	var index=0
+	for g in guests:
+		var dest=g.dest
+		var dir=models[dest].basis.z if models.has(dest) else Vector3.BACK
+		var goal=world(dest)+dir*(1.78 if tiles.get(dest,{}).get("kind")=="Pinball" else .74)
+		goal=goal.clamp(Vector3(-5.6,0,-3.1),Vector3(5.6,0,3.1))
+		for member in g.party:
+			if index>=people.size(): people.append(visitor())
+			var person=people[index]
+			var child=member>0 and (g.party==2 or member>1)
+			person.scale=Vector3.ONE*(.69 if child else 1.0)
+			var delta=Vector3((member%2-.5)*.46,0,int(member/2)*.44) if g.party>1 else Vector3.ZERO
+			var progress=clampf(min(g.age,8-g.age)/3,0,1)
+			person.position=world(Vector2i(6,6)).lerp(goal,progress)+delta
+			var direction=(goal-world(Vector2i(6,6)))*(1 if g.age<5 else -1) if progress<1 else -dir
+			person.rotation.y=atan2(direction.x,direction.z)
+			var stride=sin(g.age*10+member)*.45 if progress<1 else 0.0
+			person.get_child(0).rotation.x=stride
+			person.get_child(1).rotation.x=-stride
+			index+=1
+	while people.size()>index: people.pop_back().queue_free()
+
+func visitor():
+	var person=Node3D.new()
+	add_child(person)
+	var shirt=["298ca0","d55348","e4a43b","795aab","37875d"].pick_random()
+	var skin=["fabf8e","ad694a","734332"].pick_random()
+	for x in [-.082,.082]: box(person,Vector3(x,.15,0),Vector3(.13,.3,.16),INK)
+	box(person,Vector3(0,.45,0),Vector3(.32,.34,.23),shirt)
+	box(person,Vector3(0,.76,0),Vector3(.29,.29,.28),skin)
+	box(person,Vector3(0,.89,-.02),Vector3(.32,.11,.32),"492e2c")
+	for side in [-1,1]:
+		box(person,Vector3(.065*side,.76,.145),Vector3(.035,.044,.02),INK)
+		box(person,Vector3(.2*side,.47,0),Vector3(.09,.21,.17),shirt)
+		box(person,Vector3(.2*side,.32,0),Vector3(.085,.12,.12),skin)
+	return person
+
+func pinball(root,accent,broken):
+	root.set_meta("height",1.44)
+	for x in [-.32,.32]:
+		for z in [-.23,1.26]:
+			box(root,Vector3(x,.34,z),Vector3(.065,.72,.065),"68798b")
+	box(root,Vector3(0,.68,.5),Vector3(.8,.28,1.78),accent)
+	box(root,Vector3(0,1.18,-.29),Vector3(.85,.8,.22),INK)
+	box(root,Vector3(0,1.31,-.165),Vector3(.74,.38,.04),accent)
+	for i in 5:
+		box(root,Vector3((i-2)*.13,1.3,-.13),Vector3(.08,.24-abs(i-2)*.06,.04),MILK)
+	box(root,Vector3(0,1.01,-.16),Vector3(.48,.1,.04),INK if broken else LIGHT)
+	var deck=Node3D.new()
+	root.add_child(deck)
+	deck.position=Vector3(0,.87,.57)
+	deck.rotation.x=.09
+	box(deck,Vector3.ZERO,Vector3(.78,.06,1.61),"273452")
+	for side in [-1,1]:
+		box(deck,Vector3(side*.38,.05,0),Vector3(.04,.11,1.63),"bac8d2")
+		box(deck,Vector3(side*.14,.065,.53),Vector3(.23,.05,.065),MILK).rotation.y=side*.42
+		box(deck,Vector3(side*.24,.07,.24),Vector3(.06,.09,.28),accent).rotation.y=side*.42
+	for i in 5:
+		var bumper=MeshInstance3D.new()
+		var disc=CylinderMesh.new()
+		disc.top_radius=.09
+		disc.bottom_radius=.07
+		disc.height=.085
+		bumper.mesh=disc
+		bumper.material_override=mats[accent if i%2 else MILK]
+		deck.add_child(bumper)
+		bumper.position=Vector3((i%3-1)*.21+.09*int(i/3),.09,-.51+.29*int(i/3))
+	box(deck,Vector3(.31,.07,.39),Vector3(.02,.06,.67),MILK)
+	box(root,Vector3(.29,.69,1.44),Vector3(.09,.09,.13),INK)
 
 var ghost
 var ghost_key
