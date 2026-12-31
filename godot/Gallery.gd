@@ -105,7 +105,7 @@ func pick(mouse,objects):
 func model(o):
 	var root=Node3D.new()
 	add_child(root)
-	var kind=o.get("kind",["Computers","Arcade","Plant","Bench","Café"][o.id])
+	var kind=o.get("kind",["Computers","Arcade","Plant","Bench","Café","Speaker"][o.id])
 	var accent=["f16651","3baba8","f4ad41","8460ba"][abs(o.get("name",kind).hash())%4]
 	root.set_meta("height",1.18)
 	if kind=="Plant":
@@ -126,6 +126,16 @@ func model(o):
 		if o.level>0:
 			for x in [-.4,.4]:box(root,Vector3(x,1,-.24),Vector3(.04,.8,.04),INK)
 			for i in 8:box(root,Vector3(i*.12-.42,1.4,0),Vector3(.12,.09,.82),MILK if i%2 else "e45844")
+	elif kind=="Speaker":
+		box(root,Vector3(0,.09,0),Vector3(.5,.18,.46),INK)
+		box(root,Vector3(0,.72,0),Vector3(.44,1.08,.4),"6d4632")
+		box(root,Vector3(0,.72,.205),Vector3(.38,1.0,.02),INK)
+		for part in [[.5,.15],[.86,.1],[1.09,.055]]:
+			dial(root,0,part[0],.225,part[1],.03,"b6bec7")
+			dial(root,0,part[0],.24,part[1]*.78,.03,"181b23")
+			dial(root,0,part[0],.256,part[1]*.3,.03,accent)
+		box(root,Vector3(.13,1.18,.222),Vector3(.05,.03,.02),LIGHT)
+		root.set_meta("height",1.3)
 	elif kind=="Pinball":
 		pinball(root,accent,o.broken)
 	elif kind=="Arcade":

@@ -39,3 +39,19 @@ The CPC 464 uses a green monitor, the CPC 6128 a colour monitor. The Amigas
 and Macintosh show disk prompts. The ST shows GEM, the PCW shows CP/M,
 the A310 shows an Arthur prompt and the Pi shows a Raspbian login.
 Media, firmware and configuration can change the display.
+
+Live radio
+Radio by LTBR.FM (London Tower Block Radio), https://www.ltbr.fm
+Played live under the station's games terms: https://www.ltbr.fm/rights#section-6
+The game is not made or endorsed by LTBR.FM. The audio is never saved.
+Privacy: while the radio is on, the player's device connects to stream.ltbr.fm.
+The radio needs a speaker (Facilities) and an in-game music licence. The licence
+is game money only and lasts 30 museum days. Muting the game disconnects it.
+
+Ratings and bookings
+Click the stars for the breakdown and comments. Ratings change visitor demand.
+Bookings are offered from day 2 and take place the day after you accept.
+
+Testing tools
+Press ` or F1, then type a film quote or press a button. Quotes are short text
+references only. No film audio is needed for them.

@@ -1,8 +1,9 @@
 extends Node2D
 
 const ITEMS = ["Computer", "Arcade", "Plant", "Bench"]
-const COST = [90,150,15,25,110]
+const COST = [90,150,15,25,110,60]
 const DOOR = Vector2i(6,6)
+const PLACING = [0,1,2,3,7,8]    # 7 is the café, 8 the radio speaker.
 var save_path = "user://estate.save"
 const DATA=preload("res://Collection.gd").DATA
 var room=preload("res://Gallery.gd").new()
@@ -32,7 +33,8 @@ const PRICES = [0,1200,3200]
 const NAMES = [
 	["Sinclair ZX81","Sinclair ZX Spectrum","Commodore 64"],
 	["Computer Space","Pong","Space Invaders"],
-	["Plant"],["Bench"],["Coffee & snacks","Coffee bar","Museum café"]]
+	["Plant"],["Bench"],["Coffee & snacks","Coffee bar","Museum café"],
+	["Radio speaker"]]
 const HISTORY = [
 	["1981  /  Sinclair Research\nThe ZX81 shipped with just 1 KB of RAM.",
 	"1982  /  Sinclair Research\nThe ZX Spectrum brought colour graphics to the\nrange, with 16 KB and 48 KB RAM models.",
@@ -136,6 +138,7 @@ func _ready():
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint.modulate = Color("ffcf80")
 	select(-1)
+	build_hud()
 	var shade=ColorRect.new()
 	shade.size=Vector2(1366,768)
 	shade.color=Color("07182988")
@@ -173,6 +176,7 @@ func _process(dt):
 	if not popup.visible and speed>0:
 		simulate(dt*speed)
 	status.text="RE:WIRED   /   %s    £%d       •       DAY %d       •       %d VISITS       •       %s"%[SITES[site],funds,1+int(elapsed/60),visits,"PAUSED" if speed==0 else str(speed)+"×"]
+	update_hud()
 	var costs=bills()
 	ledger.text="%02d:%02d    Bills £%d\n%d litter   •   %d faults"%[9+int(fmod(elapsed,60)/7.5),int(elapsed*8)%60,costs[0]+costs[1]+costs[2]+(18 if campaign else 0),litter[site].size(),tiles.values().filter(func(o): return o.broken).size()]
 	if debt_days>0:
@@ -185,8 +189,8 @@ func _process(dt):
 	if not popup.visible and hover!=DOOR and not tiles.has(hover) and Rect2i(0,0,12,7).has_point(hover):
 		if moving!=null:
 			pending=tiles[moving]
-		elif tool in [0,1,2,3,7]:
-			pending={"id":4 if tool==7 else tool,"level":tier,"broken":false}
+		elif tool in PLACING:
+			pending={"id":placing_id(),"level":tier,"broken":false}
 			pending.merge(chosen)
 	if pending!=null and not fits(hover,pending,turn,moving): pending=null
 	room.preview(pending,hover,turn)
@@ -239,14 +243,22 @@ func debt_warning():
 func close_day():
 	if bankrupt: return
 	guests.clear()
+	var booking=events.settle()
 	var costs=bills()
 	var advertising=18 if campaign else 0
 	var total=costs[0]+costs[1]+costs[2]+advertising
+	var licence=""
+	if licence_until==day():
+		if licence_renew and funds-total>=LICENCE_COST:
+			total+=LICENCE_COST
+			licence_until+=LICENCE_DAYS
+			licence="\nMusic licence renewed   £%d"%LICENCE_COST
+		else: licence="\nMusic licence expired today. The radio goes off."
 	funds-=total
 	debt_days=debt_days+1 if funds<0 else 0
 	bankrupt=debt_days>=DEBT_LIMIT
 	report="Day %d   •   %d guests   •   £%d takings\nRent £%d     Power £%d     Wages £%d\nOperating result £%d     Balance £%d"%[day(),day_visits,revenue,costs[0],costs[1],costs[2],revenue-total,funds]
-	report+="\n"+breakdown()+"\nAdvertising £%d"%advertising
+	report+="\nRating   "+ratings.summary()+"\n"+breakdown()+"\nAdvertising £%d"%advertising+licence+booking
 	history.push_front("Day %d     %d visitors     £%d net"%[day(),day_visits,revenue-total])
 	if history.size()>5: history.pop_back()
 	campaign=false
@@ -282,6 +294,7 @@ func office():
 	info.text+="\n\nLAST CLOSED DAY\n"+report
 	menu.add_child(info)
 	button(menu,"Admission £%d   •   Marketing & performance   •   Appeal %d/100"%[ticket,appeal()],trade)
+	button(menu,"Museum radio   •   "+licence_text(),radio_menu)
 	for i in 2:
 		button(menu,("Dismiss " if staff[i] else "Hire ")+["cleaner   •   £10/day","technician   •   £18/day"][i],func():
 			staff[i]=not staff[i]
@@ -350,28 +363,39 @@ func route(start,ends,taken):
 			queue.append(next)
 	return []
 
-func admit():
+func admit(visit={}):
+	# An empty visit is a walk-in group. Bookings pass their own details.
 	var taken=blocked()
-	if taken.has(DOOR): return
+	if taken.has(DOOR): return false
 	var choices=tiles.keys()
 	choices.shuffle()
+	var likes=visit.get("likes",[])
+	if likes.size():
+		var liked=choices.filter(func(t): return tiles[t].id<2 and events.kind_of(tiles[t]) in likes)
+		choices=liked+choices.filter(func(t): return t not in liked)
 	for t in choices:
 		if tiles[t].id>=2 or tiles[t].broken: continue
 		var path=route(DOOR,stops(t),taken)
 		if path.size()<2: continue
-		var party=[1,1,1,2,3,4].pick_random()
-		guests.append({"dest":t,"age":0.0,"party":party,"cell":DOOR,"next":path[1],"phase":0.0,"wait":0.0,"exit":false,"pace":randf_range(1.6,2.2),"jam":0.0})
+		var party=visit.get("party",[1,1,1,2,3,4].pick_random())
+		var guest={"dest":t,"age":0.0,"party":party,"cell":DOOR,"next":path[1],"phase":0.0,"wait":0.0,"exit":false,"pace":randf_range(1.6,2.2),"jam":0.0}
+		if visit.has("event"): guest.event=visit.event
+		guests.append(guest)
 		visits+=party
 		day_visits+=party
-		earn(ticket*party)
-		receipts[0]+=ticket*party
+		var entry=visit.get("price",ticket)*party
+		earn(entry)
+		receipts[0]+=entry
+		events.income(guest,entry)
 		for item in tiles.values():
 			if item.id==4:
-				var sale=party*[1,3,6][item.level]
+				var sale=party*[1,3,6][item.level]*visit.get("cafe",1)
 				earn(sale)
 				receipts[2]+=sale
-		arrival=interval()
-		return
+				events.income(guest,sale)
+		if visit.is_empty(): arrival=interval()
+		return true
+	return false
 
 func walk(g,dt):
 	g.age+=dt
@@ -386,7 +410,9 @@ func walk(g,dt):
 	if not tiles.has(g.dest) or tiles[g.dest].id>=2 or tiles[g.dest].broken: g.exit=true
 	if not g.exit and stops(g.dest).has(g.cell):
 		var obj=tiles[g.dest]
-		var fee=obj.id+1+obj.level*2
+		var fee=(obj.id+1+obj.level*2)*events.fee(g,obj)
+		events.income(g,fee)
+		g.seen=true
 		earn(fee)
 		receipts[1]+=fee
 		obj.plays=obj.get("plays",0)+1
@@ -394,11 +420,13 @@ func walk(g,dt):
 		obj.uses+=1
 		obj.broken=obj.uses>=maxi(6,16+obj.level*4-day())
 		if obj.broken: sound.cue("fault")
-		if randf()<minf(.45,.1+.025*day()+.04*g.party): litter[site][g.cell]=true
+		if randf()<minf(.45,.1+.025*day()+.04*g.party)*events.litter(g): litter[site][g.cell]=true
 		g.exit=true
 		g.wait=randf_range(1.6,3.6)
 		return
 	if g.exit and g.cell==DOOR:
+		ratings.review(g.has("seen"))
+		events.departed(g)
 		guests.erase(g)
 		return
 	var taken=blocked(g)
@@ -422,6 +450,7 @@ func walk(g,dt):
 func simulate(dt):
 	if bankrupt: return
 	maintain(dt)
+	events.tick(dt)
 	arrival-=dt
 	if arrival<=0:
 		arrival=.5
@@ -444,9 +473,11 @@ func _unhandled_input(event):
 				cheat_keys=(cheat_keys+String.chr(event.unicode).to_lower()).right(6)
 				if cheat_keys=="joshua":
 					cheat_keys=""
-					funds+=1000
-					sound.greet()
-					hint.text="GREETINGS, PROFESSOR FALKEN.   +£1,000"
+					cheats.run("joshua")
+		if event.keycode in [KEY_QUOTELEFT,KEY_F1]:
+			cheats.menu()
+			get_viewport().set_input_as_handled()
+			return
 		if event.keycode==KEY_M:
 			sound.toggle()
 			audio_button.text="Muted" if sound.muted else "Audio"
@@ -455,7 +486,7 @@ func _unhandled_input(event):
 			room.angle=.57
 			room.camera.size=14.6
 		if event.keycode==KEY_R:
-			if moving!=null or tool in [0,1,2,3,7]:
+			if moving!=null or tool in PLACING:
 				turn=(turn+1)%4
 				hint.text="Facing %d°   •   Click to place   •   R rotate   •   Esc cancel"%(turn*90)
 			elif tiles.has(hover): rotate_tile(hover)
@@ -540,7 +571,7 @@ func act(t):
 		tiles[t]=moved
 		select(-1)
 		return
-	if tool in [0,1,2,3,7]:
+	if tool in PLACING:
 		if not fits(t,chosen,turn):
 			hint.text="Blocked • Choose clear floor space or press R"
 			return
@@ -559,12 +590,12 @@ func act(t):
 			turn=o.get("turn",0)
 			hint.text="Choose a vacant tile"
 			return
-		elif tool==-1 and (o.id<2 or o.id==4):
+		elif tool==-1 and (o.id<2 or o.id>3):
 			if o.broken: repair(o,0)
 			else: inspect_item(o,t)
 		else: return
-	elif tool in [0,1,2,3,7]:
-		var id=4 if tool==7 else tool
+	elif tool in PLACING:
+		var id=placing_id()
 		if stored_index>=0:
 			var restored=storage.pop_at(stored_index)
 			restored.turn=turn
@@ -610,7 +641,8 @@ func save_game():
 	if not file:
 		hint.text="Could not save"
 		return
-	file.store_var([funds,sites,visits,elapsed,lesson,site,staff,litter,payroll,revenue,day_visits,report,storage,ticket,campaign,receipts,history,debt_days])
+	file.store_var([funds,sites,visits,elapsed,lesson,site,staff,litter,payroll,revenue,day_visits,report,storage,ticket,campaign,receipts,history,debt_days,
+		{"licence":licence_until,"renew":licence_renew,"ratings":ratings.save(),"events":events.save()}])
 	hint.text="Museum saved locally"
 
 func confirm_load():
@@ -636,6 +668,12 @@ func load_game():
 	campaign=data[14] if data.size()>14 else false
 	receipts=data[15] if data.size()>15 else [0,0,0]
 	history=data[16] if data.size()>16 else []
+	var extra=data[18] if data.size()>18 else {}
+	licence_until=extra.get("licence",0)
+	licence_renew=extra.get("renew",false)
+	ratings.restore(extra.get("ratings",[0.0,0,[]]))
+	events.restore(extra.get("events",["",{},0,""]))
+	sound.tune(false)
 	funds=data[0]
 	sites=data[1]
 	for floor_tiles in sites: migrate(floor_tiles,true)
@@ -651,6 +689,9 @@ func load_game():
 	popup.hide()
 
 func inspect_item(o,t):
+	if o.id==5:
+		radio_menu()
+		return
 	show_menu(o.get("name",NAMES[o.id][o.level])+"   /   Level "+str(o.level+1))
 	var card=Label.new()
 	card.text=COFFEE if o.id==4 else o.get("fact",HISTORY[o.id][o.level])
@@ -721,7 +762,7 @@ func catalogue(category,page=0):
 		if i==category:
 			tab.add_theme_color_override("font_color",Color("7bffda"))
 			tab.text="▸  "+groups[i]
-	var list=DATA.get(kind,["Plant|15|Decor","Bench|25|Seating","Coffee & snacks|110|Upgrade to a café"])
+	var list=DATA.get(kind,["Plant|15|Decor","Bench|25|Seating","Coffee & snacks|110|Upgrade to a café","Radio speaker|60|Plays LTBR.FM live. Needs a music licence."])
 	var grid=GridContainer.new()
 	grid.columns=2
 	grid.add_theme_constant_override("h_separation",10)
@@ -733,7 +774,7 @@ func catalogue(category,page=0):
 	menu.add_child(fact)
 	for i in range(page*10,min(list.size(),page*10+10)):
 		var parts=list[i].split("|")
-		var id=([2,3,4][i] if category==8 else (0 if category==0 else 1))
+		var id=([2,3,4,5][i] if category==8 else (0 if category==0 else 1))
 		var level=0 if category==8 else i%3
 		var data={} if category==8 else {"kind":kind,"name":parts[0],"fact":parts[1]+"   /   "+kind+"\n"+parts[2]}
 		var cost=price_for(id,level)
@@ -755,9 +796,12 @@ func catalogue(category,page=0):
 	label.text="   Page %d / %d     •     %d items     •     UK availability may vary."%[page+1,ceili(list.size()/10.0),list.size()]
 	nav.add_child(label)
 
+func placing_id():
+	return {7:4,8:5}.get(tool,tool)
+
 func choose(id,level,data):
 	select(-1)
-	tool=7 if id==4 else id
+	tool={4:7,5:8}.get(id,id)
 	chosen=data
 	tier=level
 	hint.text="Place "+data.get("name",NAMES[id][level])+"   •   R rotate   •   Esc cancel"
@@ -918,9 +962,12 @@ func appeal():
 		else: amenities+=1
 	return clampi(45+site*8+mini(36,models.size()*4)+mini(8,amenities*2)-faults*7-litter[site].size()*4,5,100)
 
+func fair_price():
+	return 2+site+appeal()/35.0
+
 func interval():
-	var premium=maxf(0,ticket-(2+site+appeal()/35.0))
-	var demand=(.6+appeal()/100.0+site*.15)*(1.45 if campaign else 1.0)
+	var premium=maxf(0,ticket-fair_price())
+	var demand=(.6+appeal()/100.0+site*.15)*(1.45 if campaign else 1.0)*ratings.demand()
 	return maxf(1.5,5.0*(1.0+.19*premium*premium)/demand)
 
 func trade():
@@ -1010,62 +1057,149 @@ func retrieve(i):
 	stored_index=i
 	turn=o.get("turn",0)
 
-const RADIO = {
-	"Heart 70s":"heart70s",
-	"Heart 80s":"heart80s",
-	"Heart 90s":"heart90s",
-	"Heart 00s":"heart00s",
-	"Classic FM":"classicfm",
-	"Radio X":"radiox"
-}
+var ratings=preload("res://Ratings.gd").new(self)
+var events=preload("res://Events.gd").new(self)
+var cheats=preload("res://Cheats.gd").new(self)
+const LICENCE_COST=120
+const LICENCE_DAYS=30    # One museum year.
+var licence_until=0      # Last day covered.
+var licence_renew=false
+var rating_button: Button
+var radio_button: Button
+var radio_info: Label
+var event_card=PanelContainer.new()
+var event_text=Label.new()
+var event_choice=HBoxContainer.new()
 
-func radio_mode(station):
-	sound.station=station
-	sound.music.stream_paused=not station.is_empty()
-	audio_menu()
+func build_hud():
+	rating_button=button(self,"",ratings.menu)
+	rating_button.position=Vector2(1118,82)
+	rating_button.size=Vector2(230,42)
+	rating_button.tooltip_text="Visitor rating   •   Click for details"
+	rating_button.add_theme_color_override("font_color",Color("ffcf80"))
+	radio_button=button(self,"",radio_menu)
+	radio_button.position=Vector2(18,82)
+	radio_button.tooltip_text="Live radio from LTBR.FM"
+	var style=StyleBoxFlat.new()
+	style.bg_color=Color("142735ee")
+	style.set_corner_radius_all(9)
+	style.set_content_margin_all(12)
+	event_card.add_theme_stylebox_override("panel",style)
+	add_child(event_card)
+	var column=VBoxContainer.new()
+	event_card.add_child(column)
+	event_text.add_theme_font_size_override("font_size",14)
+	column.add_child(event_text)
+	column.add_child(event_choice)
+	button(event_choice,"Accept",events.accept)
+	button(event_choice,"Decline",func(): events.offer="")
 
-func launch_station(station):
-	var url="https://www.globalplayer.com/live/%s/uk/"%RADIO[station]
-	if OS.shell_open(url)==OK:
-		radio_mode(station)
-	else:
-		show_menu("Could not open your browser")
-		var link=LineEdit.new()
-		link.text=url
-		link.editable=false
-		menu.add_child(link)
+func update_hud():
+	if sound.radio.on and radio_blocker()!="": sound.tune(false)
+	rating_button.text=ratings.summary()
+	radio_button.visible=sound.radio.on
+	if sound.radio.on:
+		radio_button.text="♪  "+now_playing()
+		radio_button.reset_size()
+	if is_instance_valid(radio_info): radio_info.text=radio_text()
+	place_radio()
+	var text=events.status()
+	event_card.visible=text!=""
+	event_choice.visible=events.offer!=""
+	if event_text.text!=text or event_card.size.x+event_card.position.x!=1348:
+		event_text.text=text
+		event_card.reset_size()
+		event_card.position=Vector2(1348-event_card.size.x,134)
+
+func has_speaker():
+	return tiles.values().any(func(o): return o.id==5)
+
+func licensed():
+	return licence_until>=day()
+
+func licence_text():
+	return "Licence covers %d more days"%(licence_until-day()+1) if licensed() else "No music licence"
+
+func radio_blocker():
+	if not has_speaker(): return "Place a radio speaker from Facilities first."
+	if not licensed(): return "The museum needs a music licence to play the radio."
+	return "The museum has closed." if bankrupt else ""
+
+func place_radio():
+	# Louder and wider as the camera nears a speaker, never fully silent.
+	if not sound.radio.on: return
+	var best=0.0
+	var side=0.0
+	for t in tiles:
+		if tiles[t].id!=5: continue
+		var away=room.world(t)-room.focus
+		var near=1/(1+Vector2(away.x,away.z).length()*.16)
+		if near<=best: continue
+		best=near
+		side=clampf(away.dot(room.camera.basis.x)/8.0,-1,1)*.7
+	sound.hear_from(clampf(best*lerpf(1.0,.7,clampf(room.camera.size/20,0,1)),.2,1),side)
+
+func now_playing():
+	var title=sound.radio.hearing()
+	var state=sound.radio.state()
+	return sound.radio.CREDIT+"   •   "+(state if state!="Live" else title if title!="" else "Live from London")
+
+func radio_text():
+	var text=now_playing()
+	var show=sound.radio.presenter()
+	if sound.radio.on and show!="": text+="\n"+show
+	var reason=radio_blocker()
+	text+="\n\n"+licence_text()
+	if reason!="": text+="\n"+reason
+	return text
+
+func radio_menu():
+	show_menu("Museum radio   /   "+sound.radio.CREDIT)
+	radio_info=Label.new()
+	radio_info.text=radio_text()
+	menu.add_child(radio_info)
+	var power=button(menu,"Turn radio off" if sound.radio.on else "Turn radio on",func():
+		sound.tune(not sound.radio.on)
+		radio_menu())
+	power.disabled=not sound.radio.on and radio_blocker()!=""
+	volume_row("Radio")
+	if not licensed():
+		button(menu,"Buy annual music licence   •   £%d for %d days"%[LICENCE_COST,LICENCE_DAYS],func():
+			funds-=LICENCE_COST
+			licence_until=day()+LICENCE_DAYS-1
+			radio_menu()).disabled=funds<LICENCE_COST
+	button(menu,"Auto-renew licence:   "+("On" if licence_renew else "Off"),func():
+		licence_renew=not licence_renew
+		radio_menu())
+	button(menu,"Open www.ltbr.fm in your browser",func(): OS.shell_open(sound.radio.LINK))
+	var note=Label.new()
+	note.text="Live radio by LTBR.FM, London Tower Block Radio. Uses about 58 MB an hour.\nThe licence is game money for the museum. The station is free."
+	note.add_theme_font_size_override("font_size",13)
+	note.modulate=Color("b6c8d3")
+	menu.add_child(note)
+
+func volume_row(channel):
+	var row=HBoxContainer.new()
+	menu.add_child(row)
+	var label=Label.new()
+	label.custom_minimum_size.x=135
+	label.text="%s   %d%%"%[channel,roundi(sound.levels[channel]*100)]
+	row.add_child(label)
+	var slider=HSlider.new()
+	slider.custom_minimum_size=Vector2(240,42)
+	slider.value=roundi(sound.levels[channel]*100)
+	row.add_child(slider)
+	slider.value_changed.connect(func(value):
+		sound.levels[channel]=value/100.0
+		label.text="%s   %d%%"%[channel,value]
+		sound.mix()
+		sound.save_settings())
 
 func audio_menu():
-	show_menu("Audio   /   "+("After Hours" if sound.station.is_empty() else sound.station+" in browser"))
-	for channel in sound.levels:
-		var row=HBoxContainer.new()
-		menu.add_child(row)
-		var label=Label.new()
-		label.custom_minimum_size.x=135
-		label.text="%s   %d%%"%[channel,roundi(sound.levels[channel]*100)]
-		row.add_child(label)
-		var slider=HSlider.new()
-		slider.custom_minimum_size=Vector2(240,42)
-		slider.value=roundi(sound.levels[channel]*100)
-		row.add_child(slider)
-		slider.value_changed.connect(func(value):
-			sound.levels[channel]=value/100.0
-			label.text="%s   %d%%"%[channel,value]
-			sound.mix()
-			sound.save_settings())
+	show_menu("Audio   /   "+("LTBR.FM" if sound.radio.on else "After Hours"))
+	for channel in sound.levels: volume_row(channel)
 	button(menu,"Unmute all" if sound.muted else "Mute all",func():
 		sound.toggle()
 		audio_button.text="Muted" if sound.muted else "Audio"
 		audio_menu())
-
-	var radio=Label.new()
-	radio.text="Internet radio   •   Opens Global Player in your browser.\nPress Play there, then return to the museum.\nGame volume and mute only affect game audio."
-	menu.add_child(radio)
-	var stations=GridContainer.new()
-	stations.columns=3
-	menu.add_child(stations)
-	for station in RADIO:
-		var choice=button(stations,station,launch_station.bind(station))
-		choice.custom_minimum_size.x=142
-	if not sound.station.is_empty():
-		button(menu,"Resume After Hours   •   Stop radio in browser first",radio_mode.bind(""))
+	button(menu,"Museum radio   •   LTBR.FM live",radio_menu)

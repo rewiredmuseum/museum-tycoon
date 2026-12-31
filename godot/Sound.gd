@@ -5,9 +5,10 @@ const CUES=["click","closing","fault","fixed","hit","loss","miss","place","sale"
 var music=AudioStreamPlayer.new()
 var voice=AudioStreamPlayer.new()
 var effects={}
-var levels={"Music":.48,"Effects":.55,"Speech":1.0}
+var levels={"Music":.48,"Effects":.55,"Speech":1.0,"Radio":.6}
 var muted=false
-static var station=""
+var radio=preload("res://Radio.gd").new()
+var reach=1.0        # How well the nearest museum speaker is heard.
 
 func _ready():
 	var config=ConfigFile.new()
@@ -26,14 +27,17 @@ func _ready():
 		player.stream=load("res://audio/"+cue+".wav")
 		add_child(player)
 		effects[cue]=player
+	add_child(radio)
 	mix()
 	music.play()
-	music.stream_paused=not station.is_empty()
 
 func mix():
 	var master=0.0 if muted else 1.0
 	music.volume_linear=master*levels.Music*(.22 if voice.playing and levels.Speech>0 else 1.0)
 	voice.volume_linear=master*levels.Speech
+	radio.muted=muted
+	radio.player.volume_linear=levels.Radio*reach*(.22 if voice.playing and levels.Speech>0 else 1.0)
+	music.stream_paused=radio.on
 	for cue in effects:
 		effects[cue].volume_linear=master*levels.Effects*(.26 if cue=="click" else .74)
 
@@ -43,6 +47,16 @@ func cue(id):
 func greet():
 	if muted or levels.Speech==0: return
 	voice.play()
+	mix()
+
+func tune(on):
+	if on: radio.start()
+	else: radio.stop()
+	mix()
+
+func hear_from(loudness,side):
+	reach=loudness
+	radio.pan.pan=side
 	mix()
 
 func save_settings():
