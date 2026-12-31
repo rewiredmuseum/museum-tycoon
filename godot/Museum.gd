@@ -24,6 +24,7 @@ var clock: Label
 var tiles = {}
 var guests = []
 var funds = 1500
+var cheat_keys = ""
 var sites = []
 var site = 0
 const SITES = ["Market Street", "Station Works", "Riverside Hall"]
@@ -74,6 +75,7 @@ func button(parent, title, action):
 func _ready():
 	add_child(room)
 	popup.visibility_changed.connect(func(): challenge="")
+	popup.visibility_changed.connect(func(): cheat_keys="")
 	sites.append(tiles)
 	for band in [Vector2(0,70),Vector2(650,118)]:
 		var bg=ColorRect.new()
@@ -382,6 +384,15 @@ func _unhandled_input(event):
 		select(-1)
 	if popup.visible: return
 	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode!=KEY_SHIFT:
+			if event.ctrl_pressed or event.alt_pressed or event.meta_pressed or event.unicode==0:
+				cheat_keys=""
+			else:
+				cheat_keys=(cheat_keys+String.chr(event.unicode).to_lower()).right(6)
+				if cheat_keys=="joshua":
+					cheat_keys=""
+					funds+=1000
+					hint.text="GREETINGS, PROFESSOR FALKEN.   +£1,000"
 		if event.keycode==KEY_HOME:
 			room.focus=Vector3.ZERO
 			room.angle=.57
