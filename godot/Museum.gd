@@ -3,7 +3,7 @@ extends Node2D
 const ITEMS = ["Computer", "Arcade", "Plant", "Bench"]
 const COST = [90,150,15,25,110]
 const DOOR = Vector2i(6,6)
-const SAVE = "user://estate.save"
+var save_path = "user://estate.save"
 const DATA=preload("res://Collection.gd").DATA
 var room=preload("res://Gallery.gd").new()
 var beginner=true
@@ -145,6 +145,7 @@ func _ready():
 	popup.hide()
 
 func select(n):
+	stored_index=-1
 	tier=0
 	chosen={}
 	turn=0
@@ -166,7 +167,7 @@ func _process(dt):
 		simulate(dt*speed)
 	status.text="RE:WIRED   /   %s    £%d       •       DAY %d       •       %d VISITS       •       %s"%[SITES[site],funds,1+int(elapsed/60),visits,"PAUSED" if speed==0 else str(speed)+"×"]
 	var costs=bills()
-	ledger.text="%02d:%02d    Bills £%d\n%d litter   •   %d faults"%[9+int(fmod(elapsed,60)/7.5),int(elapsed*8)%60,costs[0]+costs[1]+costs[2],litter[site].size(),tiles.values().filter(func(o): return o.broken).size()]
+	ledger.text="%02d:%02d    Bills £%d\n%d litter   •   %d faults"%[9+int(fmod(elapsed,60)/7.5),int(elapsed*8)%60,costs[0]+costs[1]+costs[2]+(18 if campaign else 0),litter[site].size(),tiles.values().filter(func(o): return o.broken).size()]
 	room.rubbish(litter[site])
 	room.sync(tiles,guests,hover)
 	var pending=null
@@ -201,7 +202,7 @@ func bills():
 	var rent=0
 	var power=0
 	var difficulty=mini(10,int((day()-1)/2))
-	for i in sites.size():
+	for i in [site]:
 		rent+=[8,28,55][i]+difficulty*2
 		for o in sites[i].values():
 			power+=1
@@ -216,9 +217,15 @@ func earn(amount):
 
 func close_day():
 	var costs=bills()
-	var total=costs[0]+costs[1]+costs[2]
+	var advertising=18 if campaign else 0
+	var total=costs[0]+costs[1]+costs[2]+advertising
 	funds-=total
 	report="Day %d   •   %d guests   •   £%d takings\nRent £%d     Power £%d     Wages £%d\nOperating result £%d     Balance £%d"%[day(),day_visits,revenue,costs[0],costs[1],costs[2],revenue-total,funds]
+	report+="\nTickets £%d   •   Exhibits £%d   •   Café £%d   •   Ads £%d"%[receipts[0],receipts[1],receipts[2],advertising]
+	history.push_front("Day %d     %d visitors     £%d net"%[day(),day_visits,revenue-total])
+	if history.size()>5: history.pop_back()
+	campaign=false
+	receipts=[0,0,0]
 	payroll=[0.0,0.0]
 	revenue=0
 	day_visits=0
@@ -232,8 +239,10 @@ func office():
 	show_menu("Museum office   /   Day %d"%day())
 	var info=Label.new()
 	var costs=bills()
-	info.text="Takings £%d   •   %d visitors today\nRent £%d     Electricity £%d     Wages so far £%d\nAll sites billed at closing. Hiring costs accrue over time.\n\n%s\n\nCleaner collects litter. Technician restores machines."%[revenue,day_visits,costs[0],costs[1],costs[2],report]
+	info.text="Takings £%d   •   %d visitors today\nRent £%d     Electricity £%d     Wages so far £%d\nCurrent premises billed at closing. Wages accrue over time.\n\n%s\n\nCleaner collects litter. Technician restores machines."%[revenue,day_visits,costs[0],costs[1],costs[2],report]
+	info.text+="\nTickets £%d   •   Exhibits £%d   •   Café £%d   •   Ads £%d"%[receipts[0],receipts[1],receipts[2],18 if campaign else 0]
 	menu.add_child(info)
+	button(menu,"Admission £%d   •   Marketing & performance   •   Appeal %d/100"%[ticket,appeal()],trade)
 	for i in 2:
 		button(menu,("Dismiss " if staff[i] else "Hire ")+["cleaner   •   £10/day","technician   •   £18/day"][i],func():
 			staff[i]=not staff[i]
@@ -314,10 +323,14 @@ func admit():
 		guests.append({"dest":t,"age":0.0,"party":party,"cell":DOOR,"next":path[1],"phase":0.0,"wait":0.0,"exit":false,"pace":randf_range(1.6,2.2),"jam":0.0})
 		visits+=party
 		day_visits+=party
-		earn((2+site)*party)
+		earn(ticket*party)
+		receipts[0]+=ticket*party
 		for item in tiles.values():
-			if item.id==4: earn(party*[1,3,6][item.level])
-		arrival=maxf(2.2,5-tiles.size()*.22)+litter[site].size()*.6
+			if item.id==4:
+				var sale=party*[1,3,6][item.level]
+				earn(sale)
+				receipts[2]+=sale
+		arrival=interval()
 		return
 
 func walk(g,dt):
@@ -333,7 +346,11 @@ func walk(g,dt):
 	if not tiles.has(g.dest) or tiles[g.dest].broken: g.exit=true
 	if not g.exit and stops(g.dest).has(g.cell):
 		var obj=tiles[g.dest]
-		earn(obj.id+1+obj.level*2)
+		var fee=obj.id+1+obj.level*2
+		earn(fee)
+		receipts[1]+=fee
+		obj.plays=obj.get("plays",0)+1
+		obj.takings=obj.get("takings",0)+fee
 		obj.uses+=1
 		obj.broken=obj.uses>=maxi(6,16+obj.level*4-day())
 		if randf()<minf(.45,.1+.025*day()+.04*g.party): litter[site][g.cell]=true
@@ -363,13 +380,6 @@ func walk(g,dt):
 
 func simulate(dt):
 	maintain(dt)
-	for i in sites.size():
-		if i!=site and int(elapsed/5)!=int((elapsed+dt)/5):
-			for item in sites[i].values():
-				if item.id<2 and not item.broken:
-					earn(2+item.level+i)
-					item.uses+=1
-					item.broken=item.uses>=maxi(6,16+item.level*4-day())
 	arrival-=dt
 	if arrival<=0:
 		arrival=.5
@@ -433,7 +443,7 @@ func rotate_tile(t):
 	if fits(t,tiles[t],next,t): tiles[t].turn=next
 	else: hint.text="Rotation blocked • Move the table to a clear pair of tiles"
 
-func migrate(floor_tiles):
+func migrate(floor_tiles,preserve=false):
 	# Keep every original anchor reserved when expanding single-tile tables.
 	var used=floor_tiles.duplicate()
 	var refund=0
@@ -463,7 +473,8 @@ func migrate(floor_tiles):
 		if not placed:
 			floor_tiles.erase(t)
 			used.erase(t)
-			refund+=price_for(o.id,o.level)
+			if preserve: storage.append(o)
+			else: refund+=price_for(o.id,o.level)
 	return refund
 
 func act(t):
@@ -501,10 +512,16 @@ func act(t):
 			return
 		elif tool==-1 and (o.id<2 or o.id==4):
 			if o.broken: repair(o,0)
-			else: inspect_item(o)
+			else: inspect_item(o,t)
 		else: return
 	elif tool in [0,1,2,3,7]:
 		var id=4 if tool==7 else tool
+		if stored_index>=0:
+			var restored=storage.pop_at(stored_index)
+			restored.turn=turn
+			tiles[t]=restored
+			select(-1)
+			return
 		if funds<price_for(id,tier):
 			hint.text="Insufficient funds"
 			return
@@ -538,20 +555,20 @@ func show_menu(title):
 	fit_menu.call_deferred()
 
 func save_game():
-	var file=FileAccess.open(SAVE,FileAccess.WRITE)
+	var file=FileAccess.open(save_path,FileAccess.WRITE)
 	if not file:
 		hint.text="Could not save"
 		return
-	file.store_var([funds,sites,visits,elapsed,lesson,site,staff,litter,payroll,revenue,day_visits,report])
+	file.store_var([funds,sites,visits,elapsed,lesson,site,staff,litter,payroll,revenue,day_visits,report,storage,ticket,campaign,receipts,history])
 	hint.text="Museum saved locally"
 
 func confirm_load():
-	if not FileAccess.file_exists(SAVE):
+	if not FileAccess.file_exists(save_path):
 		hint.text="No local save yet"
 		return
 	show_menu("Replace current museum with saved game?")
 	button(menu,"Load museum",func():
-		var data=FileAccess.open(SAVE,FileAccess.READ).get_var()
+		var data=FileAccess.open(save_path,FileAccess.READ).get_var()
 		staff=data[6] if data.size()>6 else [false,false]
 		litter=data[7] if data.size()>7 else [{},{},{}]
 		payroll=data[8] if data.size()>8 else [0.0,0.0]
@@ -559,11 +576,14 @@ func confirm_load():
 		day_visits=data[10] if data.size()>10 else 0
 		report=data[11] if data.size()>11 else "No completed days yet."
 		service=[0.0,0.0]
+		storage=data[12] if data.size()>12 else []
+		ticket=data[13] if data.size()>13 else 2+data[5]
+		campaign=data[14] if data.size()>14 else false
+		receipts=data[15] if data.size()>15 else [0,0,0]
+		history=data[16] if data.size()>16 else []
 		funds=data[0]
 		sites=data[1]
-		var refund=0
-		for floor_tiles in sites: refund+=migrate(floor_tiles)
-		funds+=refund
+		for floor_tiles in sites: migrate(floor_tiles,true)
 		site=data[5]
 		tiles=sites[site]
 		visits=data[2]
@@ -571,14 +591,16 @@ func confirm_load():
 		lesson=data[4]
 		guests.clear()
 		select(-1)
-		if refund: hint.text="No space for some old pinball tables • £%d refunded"%refund
+		consolidate()
+		if storage.size(): hint.text="%d items in storage   •   Open Premises to place them"%storage.size()
 		popup.hide())
 
-func inspect_item(o):
+func inspect_item(o,t):
 	show_menu(o.get("name",NAMES[o.id][o.level])+"   /   Level "+str(o.level+1))
 	var card=Label.new()
 	card.text=COFFEE if o.id==4 else o.get("fact",HISTORY[o.id][o.level])
 	if o.get("kind","Computers" if o.id==0 else "")=="Computers": card.text+="\n\nBASIC was developed at Dartmouth College in 1964\nby John Kemeny and Thomas Kurtz."
+	card.text+="\n\nOn display: %d     •     This unit: %d group visits   /   £%d"%[displayed(item_name(o)),o.get("plays",0),o.get("takings",0)] if o.id<2 else ""
 	menu.add_child(card)
 	if o.get("kind","Computers" if o.id==0 else "")=="Computers": button(menu,"Museum lesson   /   Learn BASIC",basic)
 	if o.id==1 and o.get("kind","Arcade") in ["Arcade","Consoles","Pinball"]: button(menu,"Museum mini-game   /   Star Tap",arcade)
@@ -592,11 +614,10 @@ func inspect_item(o):
 		var upgrade=button(menu,("Upgrade display" if o.has("name") else NAMES[o.id][o.level+1])+"   £"+str(price)+detail,func():
 			funds-=price
 			o.level+=1
-			inspect_item(o))
+			inspect_item(o,t))
 		upgrade.disabled=funds<price
 	button(menu,"Examine in 3D",func():
 		popup.hide()
-		var t=tiles.find_key(o)
 		room.focus=room.world(t)
 		if o.get("kind")=="Pinball": room.focus+=Vector3.BACK.rotated(Vector3.UP,o.get("turn",0)*PI/2)*.5
 		room.focus.y=.23
@@ -608,22 +629,14 @@ func inspect_item(o):
 func premises():
 	show_menu("Property office   /   £%d"%funds)
 	var info=Label.new()
-	info.text="Each property adds a separate exhibition floor.\nOther sites earn £2–£6 per working machine every 5s."
+	info.text="All %d items move with you. Your layout and upgrades stay intact.\nOnly the active site pays rent. Larger venues attract more guests."%tiles.size()
 	menu.add_child(info)
 	for i in SITES.size():
 		var price=0 if i<sites.size() else PRICES[i]
-		var title=SITES[i]+"   •   £%d admission   "%(2+i)
-		title+=("Buy £"+str(price)) if price else ("Current" if i==site else "Visit")
-		var option=button(menu,title,func():
-			if price:
-				funds-=price
-				sites.append({})
-			site=i
-			tiles=sites[i]
-			guests.clear()
-			select(-1)
-			popup.hide())
-		option.disabled=i==site or i>sites.size() or funds<price
+		var title=SITES[i]+"   •   £%d daily rent   "%([8,28,55][i]+mini(10,int((day()-1)/2))*2)
+		title+=("Buy & move £"+str(price)) if price else ("Current" if i==site else "Move here")
+		button(menu,title,relocate.bind(i)).disabled=i==site or i>sites.size() or funds<price
+	if storage.size(): button(menu,"Storage   •   %d items"%storage.size(),store_menu)
 
 func price_for(id,level):
 	return COST[id]+[0,180,600][level]
@@ -671,6 +684,8 @@ func catalogue(category,page=0):
 		var cost=price_for(id,level)
 		var title=parts[0]+"     £"+str(cost)+"\n"+(parts[2] if category==8 else parts[1]+"   •   Display "+str(level+1))
 		var item=button(grid,title,choose.bind(id,level,data))
+		var count=displayed(parts[0]) if id!=4 else int(has_cafe())
+		item.text+="   •   On display: %d"%count
 		item.custom_minimum_size=Vector2(414,78)
 		item.alignment=HORIZONTAL_ALIGNMENT_LEFT
 		item.add_theme_font_size_override("font_size",15)
@@ -813,3 +828,121 @@ func repair(o,_step):
 
 func fault_prompt():
 	menu.get_child(0).text="Repair   /   %d of %d    •    Wrong choice costs 4s\n%s"%[round_index+1,3 if beginner else 5,sequence[round_index][0]]
+
+var storage=[]
+var stored_index=-1
+var ticket=2
+var campaign=false
+var receipts=[0,0,0]
+var history=[]
+
+func item_name(o):
+	return o.get("name",NAMES[o.id][o.level])
+
+func displayed(title):
+	var count=0
+	for item in tiles.values():
+		if item_name(item)==title: count+=1
+	return count
+
+func appeal():
+	var models={}
+	var faults=0
+	var amenities=0
+	for o in tiles.values():
+		if o.broken: faults+=1
+		elif o.id<2: models[item_name(o)]=true
+		else: amenities+=1
+	return clampi(45+site*8+mini(36,models.size()*4)+mini(8,amenities*2)-faults*7-litter[site].size()*4,5,100)
+
+func interval():
+	var premium=maxf(0,ticket-(2+site+appeal()/35.0))
+	var demand=(.6+appeal()/100.0+site*.15)*(1.45 if campaign else 1.0)
+	return maxf(1.5,5.0*(1.0+.19*premium*premium)/demand)
+
+func trade():
+	show_menu("Visitor strategy   /   £%d"%funds)
+	var stats=Label.new()
+	stats.text="Appeal %d / 100     •     Target arrival every %.1f seconds\nVariety and amenities attract visitors. Litter and faults deter them.\nHigh prices reduce demand. Access and queues limit admissions."%[appeal(),interval()]
+	menu.add_child(stats)
+	var row=HBoxContainer.new()
+	menu.add_child(row)
+	button(row,"− £1",adjust_ticket.bind(-1)).disabled=ticket<=1
+	var price=Label.new()
+	price.text="    Admission £%d per person    "%ticket
+	row.add_child(price)
+	button(row,"+ £1",adjust_ticket.bind(1)).disabled=ticket>=12
+	var ad=button(menu,"Local advertising   •   £18 until closing   •   +45% demand",func():
+		campaign=true
+		trade())
+	ad.disabled=campaign or funds<18
+	if campaign: ad.text="Local advertising active   •   £18 due at closing"
+	var popular=Label.new()
+	var ranking=tiles.values().filter(func(o): return o.id<2)
+	ranking.sort_custom(func(a,b): return a.get("plays",0)>b.get("plays",0))
+	popular.text="Most used displays   /   Lifetime group visits"
+	for o in ranking.slice(0,3):
+		popular.text+="\n%s     %d visits     £%d earned"%[item_name(o),o.get("plays",0),o.get("takings",0)]
+	menu.add_child(popular)
+	var trend=Label.new()
+	trend.text="Recent operating results"
+	for line in history: trend.text+="\n"+line
+	menu.add_child(trend)
+	button(menu,"Back to office",office)
+
+func adjust_ticket(change):
+	ticket=clampi(ticket+change,1,12)
+	trade()
+
+func consolidate():
+	for i in sites.size():
+		if i==site: continue
+		for t in sites[i]:
+			var o=sites[i][t]
+			if fits(t,o,o.get("turn",0)) and (o.id!=4 or not has_cafe()):
+				tiles[t]=o
+			else: storage.append(o)
+		sites[i]={}
+		litter[i].clear()
+
+func has_cafe():
+	return tiles.values().any(func(o): return o.id==4)
+
+func relocate(i):
+	if i==site or i>sites.size() or i>=SITES.size() or i<0: return
+	if i==sites.size():
+		if funds<PRICES[i]: return
+		funds-=PRICES[i]
+		sites.append({})
+	consolidate()
+	sites[site]={}
+	sites[i]=tiles
+	litter[i]=litter[site]
+	litter[site]={}
+	site=i
+	guests.clear()
+	arrival=0
+	select(-1)
+	popup.hide()
+	hint.text="%s   •   %d items moved   •   %d in storage"%[SITES[i],tiles.size(),storage.size()]
+
+func store_menu(page=0):
+	select(-1)
+	show_menu("Collection storage   /   Place at no charge")
+	for i in range(page*7,mini(storage.size(),page*7+7)):
+		var o=storage[i]
+		var b=button(menu,item_name(o)+"   •   Level %d"%[o.level+1],retrieve.bind(i))
+		if o.id==4 and has_cafe():
+			b.text+="   •   Catering already placed"
+			b.disabled=true
+	var row=HBoxContainer.new()
+	menu.add_child(row)
+	button(row,"Previous",store_menu.bind(page-1)).disabled=page==0
+	button(row,"Next",store_menu.bind(page+1)).disabled=(page+1)*7>=storage.size()
+
+func retrieve(i):
+	if storage[i].id==4 and has_cafe(): return
+	var o=storage[i]
+	choose(o.id,o.level,o)
+	stored_index=i
+	turn=o.get("turn",0)

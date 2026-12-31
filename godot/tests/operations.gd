@@ -6,6 +6,7 @@ func _initialize():
 func run():
 	var g=load("res://Museum.tscn").instantiate()
 	root.add_child(g)
+	g.save_path="user://operations-test.save"
 	g.speed=0
 	var cafe=Vector2i(2,2)
 	g.choose(4,1,{})
