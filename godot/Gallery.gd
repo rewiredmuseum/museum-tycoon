@@ -259,7 +259,7 @@ func preview(o,t,turn):
 		if ghost: ghost.queue_free()
 		ghost_key=hash(o)
 		ghost=model(o)
-		for child in ghost.get_children():
+		for child in ghost.find_children("*","MeshInstance3D",true,false):
 			child.transparency=.38
 	ghost.visible=true
 	ghost.position=world(t)

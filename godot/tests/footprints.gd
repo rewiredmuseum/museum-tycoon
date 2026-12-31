@@ -11,6 +11,10 @@ func run():
 	var t=Vector2i(4,3)
 	var pin={"kind":"Pinball","name":"Test","fact":"Test"}
 	game.choose(1,0,pin)
+	game.room.preview(pin.merged({"id":1,"level":0,"broken":false}),t,0)
+	assert(game.room.ghost.visible)
+	for mesh in game.room.ghost.find_children("*","MeshInstance3D",true,false):
+		assert(is_equal_approx(mesh.transparency,.38))
 	game.act(Vector2i(6,5))
 	game.act(Vector2i(1,6))
 	assert(game.tiles.is_empty() and game.funds==1500)
@@ -41,6 +45,10 @@ func run():
 	crowd[t]=old[Vector2i(0,6)]
 	assert(game.migrate(crowd)==150 and not crowd.has(t))
 	game.choose(1,0,pin)
+	game.room.preview(pin.merged({"id":1,"level":0,"broken":false}),t,0)
+	assert(game.room.ghost.visible)
+	for mesh in game.room.ghost.find_children("*","MeshInstance3D",true,false):
+		assert(is_equal_approx(mesh.transparency,.38))
 	game.act(t)
 	var before=game.funds
 	game.simulate(.1)
