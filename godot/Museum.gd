@@ -60,6 +60,7 @@ func button(parent, title, action):
 	var b = Button.new()
 	b.text = title
 	b.custom_minimum_size = Vector2(78,42)
+	b.pressed.connect(sound.cue.bind("click"))
 	b.pressed.connect(action)
 	b.focus_mode = Control.FOCUS_NONE
 	for state in ["normal","hover","pressed"]:
@@ -72,7 +73,11 @@ func button(parent, title, action):
 	parent.add_child(b)
 	return b
 
+var sound=preload("res://Sound.gd").new()
+var audio_button: Button
+
 func _ready():
+	add_child(sound)
 	add_child(room)
 	popup.visibility_changed.connect(func(): challenge="")
 	popup.visibility_changed.connect(func(): cheat_keys="")
@@ -85,9 +90,9 @@ func _ready():
 		add_child(bg)
 	var bar = HBoxContainer.new()
 	add_child(bar)
-	bar.position = Vector2(40,15)
+	bar.position = Vector2(18,15)
 	bar.add_child(status)
-	status.custom_minimum_size.x = 725
+	status.custom_minimum_size.x = 695
 	bar.add_child(ledger)
 	ledger.custom_minimum_size.x=195
 	ledger.modulate=Color("ffc778")
@@ -98,7 +103,7 @@ func _ready():
 		button(bar,"Pause" if n==0 else str(n)+"×",func(): speed=n)
 	var dock = HBoxContainer.new()
 	add_child(dock)
-	dock.position = Vector2(48,696)
+	dock.position = Vector2(18,696)
 	dock.add_theme_constant_override("separation",9)
 	button(dock,"＋ Build catalogue",func(): catalogue(0))
 	button(dock,"Facilities",func(): catalogue(8))
@@ -115,6 +120,8 @@ func _ready():
 	button(dock,"Sell",func(): select(5))
 	button(dock,"Save",save_game)
 	button(dock,"Load",func(): confirm_load())
+	audio_button=button(dock,"Muted" if sound.muted else "Audio",audio_menu)
+	audio_button.tooltip_text="Volume controls   •   M to mute"
 	var rights=Label.new()
 	rights.text="Copyright notice   •   All third-party names, trademarks and copyrights belong to their respective owners. Historical references imply no affiliation or endorsement."
 	rights.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
@@ -248,6 +255,7 @@ func close_day():
 	revenue=0
 	day_visits=0
 	show_menu("Bankrupt   /   Game over" if bankrupt else "Closing time   /   Day %d"%day())
+	sound.cue("loss" if bankrupt else "closing")
 	var summary=Label.new()
 	summary.text=report
 	menu.add_child(summary)
@@ -297,6 +305,7 @@ func maintain(dt):
 				var broken=sites[j].values().filter(func(o): return o.broken)
 				if broken.size():
 					broken[0].broken=false
+					sound.cue("fixed")
 					broken[0].uses=0
 					break
 
@@ -384,6 +393,7 @@ func walk(g,dt):
 		obj.takings=obj.get("takings",0)+fee
 		obj.uses+=1
 		obj.broken=obj.uses>=maxi(6,16+obj.level*4-day())
+		if obj.broken: sound.cue("fault")
 		if randf()<minf(.45,.1+.025*day()+.04*g.party): litter[site][g.cell]=true
 		g.exit=true
 		g.wait=randf_range(1.6,3.6)
@@ -435,7 +445,11 @@ func _unhandled_input(event):
 				if cheat_keys=="joshua":
 					cheat_keys=""
 					funds+=1000
+					sound.greet()
 					hint.text="GREETINGS, PROFESSOR FALKEN.   +£1,000"
+		if event.keycode==KEY_M:
+			sound.toggle()
+			audio_button.text="Muted" if sound.muted else "Audio"
 		if event.keycode==KEY_HOME:
 			room.focus=Vector3.ZERO
 			room.angle=.57
@@ -521,6 +535,7 @@ func act(t):
 			return
 		var moved=tiles[moving]
 		tiles.erase(moving)
+		sound.cue("place")
 		moved.turn=turn
 		tiles[t]=moved
 		select(-1)
@@ -538,6 +553,7 @@ func act(t):
 		if tool==5:
 			funds+=int(price_for(o.id,o.level)/2)
 			tiles.erase(t)
+			sound.cue("sale")
 		elif tool==4:
 			moving=t
 			turn=o.get("turn",0)
@@ -553,6 +569,7 @@ func act(t):
 			var restored=storage.pop_at(stored_index)
 			restored.turn=turn
 			tiles[t]=restored
+			sound.cue("place")
 			select(-1)
 			return
 		if funds<price_for(id,tier):
@@ -561,6 +578,7 @@ func act(t):
 		funds-=price_for(id,tier)
 		tiles[t]={"id":id,"level":tier,"uses":0,"broken":false,"turn":turn}
 		tiles[t].merge(chosen)
+		sound.cue("place")
 	select(-1)
 
 func fit_menu():
@@ -764,6 +782,7 @@ func tick_game(dt):
 		beat-=dt
 		if beat<=0:
 			misses+=1
+			sound.cue("miss")
 			next_star()
 
 func arcade():
@@ -787,11 +806,14 @@ func hit(i):
 	if challenge!="Star Tap": return
 	if i!=rng_target:
 		misses+=1
+		sound.cue("miss")
 		tick_game(0)
 		return
 	shots+=1
+	sound.cue("hit")
 	if shots==(6 if beginner else 12):
 		earn(25)
+		sound.cue("win")
 		show_menu("Perfect reflexes!    +£25")
 	else: next_star()
 
@@ -804,6 +826,7 @@ func basic():
 		if challenge!="BASIC": return
 		if line.to_upper().strip_edges().replace(" ","")!=answer:
 			misses+=1
+			sound.cue("miss")
 			input.select_all()
 			tick_game(0)
 			return
@@ -812,6 +835,7 @@ func basic():
 		if round_index==(3 if beginner else 4):
 			lesson+=1
 			earn(30)
+			sound.cue("win")
 			show_menu("BASIC complete    +£30")
 		else: problem())
 	problem()
@@ -852,12 +876,14 @@ func repair(o,_step):
 			if challenge!="Repair": return
 			if part[1]!=sequence[round_index][1]:
 				misses+=1
+				sound.cue("miss")
 				remaining-=4
 				tick_game(0)
 				return
 			round_index+=1
 			if round_index==(3 if beginner else 5):
 				o.broken=false
+				sound.cue("fixed")
 				o.uses=0
 				show_menu("Diagnostics passed   /   Machine restored")
 			else: fault_prompt())
@@ -983,3 +1009,26 @@ func retrieve(i):
 	choose(o.id,o.level,o)
 	stored_index=i
 	turn=o.get("turn",0)
+
+func audio_menu():
+	show_menu("Audio   /   After Hours")
+	for channel in sound.levels:
+		var row=HBoxContainer.new()
+		menu.add_child(row)
+		var label=Label.new()
+		label.custom_minimum_size.x=135
+		label.text="%s   %d%%"%[channel,roundi(sound.levels[channel]*100)]
+		row.add_child(label)
+		var slider=HSlider.new()
+		slider.custom_minimum_size=Vector2(240,42)
+		slider.value=roundi(sound.levels[channel]*100)
+		row.add_child(slider)
+		slider.value_changed.connect(func(value):
+			sound.levels[channel]=value/100.0
+			label.text="%s   %d%%"%[channel,value]
+			sound.mix()
+			sound.save_settings())
+	button(menu,"Unmute all" if sound.muted else "Mute all",func():
+		sound.toggle()
+		audio_button.text="Muted" if sound.muted else "Audio"
+		audio_menu())
