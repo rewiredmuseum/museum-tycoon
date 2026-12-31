@@ -29,8 +29,87 @@ func box(parent,at,dims,col):
 	mesh.position=at
 	return mesh
 
+var area=Vector2i(12,7)
+var home=14.6        # Camera size that shows the whole room.
+var shell: Node3D
+var sun=DirectionalLight3D.new()
+const LOOKS=[    # Floor tiles, wall, panel and trim for each building.
+	[["bc865e","c89469","ce9c72"],"974f49","ee8759"],
+	[["8f9aa3","99a5ad","a3aeb6"],"45606e","f0b64a"],
+	[["a9754a","b27e52","bb875a"],"3f6455","e9d8a6"]]
+
 func world(t):
-	return Vector3(t.x-5.5,0,t.y-3)
+	return Vector3(t.x-(area.x-1)/2.0,0,t.y-(area.y-1)/2.0)
+
+func bake(root):
+	# Join the plain coloured boxes into one mesh per colour, so that a large
+	# museum stays quick to draw. Screens, labels and anything special stay as they are.
+	var tools={}
+	for child in root.get_children():
+		if not child is MeshInstance3D or child.material_override==null: continue
+		var key=mats.find_key(child.material_override)
+		if key==null or child.get_child_count()>0: continue
+		if not tools.has(key):
+			tools[key]=SurfaceTool.new()
+			tools[key].begin(Mesh.PRIMITIVE_TRIANGLES)
+		tools[key].append_from(child.mesh,0,child.transform)
+		root.remove_child(child)
+		child.free()
+	var joined=ArrayMesh.new()
+	for key in tools:
+		tools[key].set_material(mats[key])
+		tools[key].commit(joined)
+	var mesh=MeshInstance3D.new()
+	mesh.name="Joined"
+	mesh.mesh=joined
+	root.add_child(mesh)
+	return root
+
+func build(dims,style=0,doors=[Vector2i(dims.x/2,dims.y-1)]):
+	area=dims
+	home=14.6*(dims.x+dims.y)/19.0
+	camera.size=home
+	focus=Vector3.ZERO
+	sun.directional_shadow_max_distance=38*home/14.6
+	for t in models: models[t].queue_free()
+	models.clear()
+	for t in scraps: scraps[t].queue_free()
+	scraps.clear()
+	if shell: shell.queue_free()
+	shell=Node3D.new()
+	add_child(shell)
+	walls.clear()
+	var look=LOOKS[style]
+	var ground=Node3D.new()
+	shell.add_child(ground)
+	box(ground,Vector3(0,-0.24,0),Vector3(area.x+.18,.36,area.y+.18),"75473f")
+	for x in area.x:
+		for y in area.y:
+			box(ground,world(Vector2i(x,y))-Vector3.UP*.05,Vector3(.99,.1,.99),"218e90" if Vector2i(x,y) in doors else look[0][(x+2*y)%3])
+	bake(ground)
+	for i in 4:
+		var wall=Node3D.new()
+		shell.add_child(wall)
+		walls.append(wall)
+		wall.rotation.y=i*PI/2
+		var length=area.x if i%2==0 else area.y
+		var z=-(area.y if i%2==0 else area.x)/2.0-.05
+		box(wall,Vector3(0,.96,z),Vector3(length,1.92,.1),look[1])
+		for h in [.12,1.89]:
+			box(wall,Vector3(0,h,z+.06),Vector3(length,.14,.14),INK)
+		for j in length:
+			var x=j-length*.5+.5
+			box(wall,Vector3(x,1.1,z+.07),Vector3(.88,1.23,.08),INK)
+			if j%3==0:
+				box(wall,Vector3(x,1.1,z+.13),Vector3(.73,1,.04),look[2])
+				for k in 3:
+					box(wall,Vector3(x,.87+k*.21,z+.17),Vector3(.48-k*.1,.11,.04),MILK)
+			else:
+				for dx in [-.2,.2]:
+					for h in [.82,1.38]:
+						box(wall,Vector3(x+dx,h,z+.12),Vector3(.35,.5,.04),"8ed7e6")
+		bake(wall)
+	orbit()
 
 func _ready():
 	add_child(camera)
@@ -45,40 +124,13 @@ func _ready():
 	env.environment.ambient_light_color=Color("d3e1ff")
 	env.environment.ambient_light_energy=0.48
 	add_child(env)
-	var sun=DirectionalLight3D.new()
 	sun.rotation_degrees=Vector3(-58,-28,0)
 	sun.light_energy=.52
 	sun.shadow_enabled=true
 	sun.directional_shadow_max_distance=38
 	add_child(sun)
-	box(self,Vector3(0,-0.24,0),Vector3(12.18,.36,7.18),"75473f")
-	for x in 12:
-		for y in 7:
-			var c=["bc865e","c89469","ce9c72"][(x+2*y)%3]
-			box(self,world(Vector2i(x,y))-Vector3.UP*.05,Vector3(.99,.1,.99),"218e90" if x==6 and y==6 else c)
-	for i in 4:
-		var wall=Node3D.new()
-		add_child(wall)
-		walls.append(wall)
-		wall.rotation.y=i*PI/2
-		var length=12 if i%2==0 else 7
-		var z=-3.55 if i%2==0 else -6.05
-		box(wall,Vector3(0,.96,z),Vector3(length,1.92,.1),"974f49")
-		for h in [.12,1.89]:
-			box(wall,Vector3(0,h,z+.06),Vector3(length,.14,.14),INK)
-		for j in length:
-			var x=j-length*.5+.5
-			box(wall,Vector3(x,1.1,z+.07),Vector3(.88,1.23,.08),INK)
-			if j%3==0:
-				box(wall,Vector3(x,1.1,z+.13),Vector3(.73,1,.04),"ee8759")
-				for k in 3:
-					box(wall,Vector3(x,.87+k*.21,z+.17),Vector3(.48-k*.1,.11,.04),MILK)
-			else:
-				for dx in [-.2,.2]:
-					for h in [.82,1.38]:
-						box(wall,Vector3(x+dx,h,z+.12),Vector3(.35,.5,.04),"8ed7e6")
 	marker=box(self,Vector3.ZERO,Vector3(.98,.025,.98),LIGHT)
-	orbit()
+	build(area)
 
 func orbit():
 	camera.position=focus+Vector3.UP*.6+Vector3(sin(angle)*16,lerpf(5,14,smoothstep(2.4,6,camera.size)),cos(angle)*16)
@@ -90,7 +142,7 @@ func pick(mouse,objects):
 	var ray=camera.project_ray_normal(mouse)
 	var start=camera.project_ray_origin(mouse)
 	var p=Plane(Vector3.UP,0).intersects_ray(start,ray)
-	var tile=Vector2i(floor(p.x+6),floor(p.z+3.5))
+	var tile=Vector2i(floor(p.x+area.x/2.0),floor(p.z+area.y/2.0))
 	if objects:
 		var dist=INF
 		for t in models:
@@ -188,20 +240,24 @@ func model(o):
 		root.add_child(sign)
 	return root
 
+func look_of(o):
+	# Only what changes the model, so counting visits does not rebuild it.
+	return hash([o.id,o.level,o.broken,o.get("kind"),o.get("name"),o.get("turn",0)])
+
 func sync(tiles,guests,t):
 	for cell in models.keys():
-		if not tiles.has(cell) or models[cell].get_meta("key")!=hash(tiles[cell]):
+		if not tiles.has(cell) or models[cell].get_meta("key")!=look_of(tiles[cell]):
 			models[cell].queue_free()
 			models.erase(cell)
 	for cell in tiles:
 		if not models.has(cell):
-			var obj=model(tiles[cell])
+			var obj=bake(model(tiles[cell]))
 			obj.position=world(cell)
 			obj.rotation.y=tiles[cell].get("turn",0)*PI/2
 			if tiles[cell].get("kind")=="Pinball": obj.set_meta("end",obj.basis.z)
-			obj.set_meta("key",hash(tiles[cell]))
+			obj.set_meta("key",look_of(tiles[cell]))
 			models[cell]=obj
-	marker.visible=Rect2i(0,0,12,7).has_point(t)
+	marker.visible=Rect2i(Vector2i.ZERO,area).has_point(t)
 	marker.position=world(t)
 	var index=0
 	for g in guests:

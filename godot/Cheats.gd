@@ -109,10 +109,12 @@ func menu():
 
 func cash():
 	game.funds+=10000
+	game.folder.opening+=10000
 	return "+£10,000"
 
 func joshua():
 	game.funds+=1000
+	game.folder.opening+=1000
 	return "GREETINGS, PROFESSOR FALKEN.   +£1,000"
 
 func fix():
@@ -135,8 +137,8 @@ func wreck():
 			count+=1
 	var taken=game.blocked()
 	for i in 40:
-		var t=Vector2i(randi_range(0,11),randi_range(0,6))
-		if t!=game.DOOR and not taken.has(t) and game.litter[game.site].size()<12: game.litter[game.site][t]=true
+		var t=Vector2i(randi_range(0,game.area.x-1),randi_range(0,game.area.y-1))
+		if t not in game.doors and not taken.has(t) and game.litter[game.site].size()<12: game.litter[game.site][t]=true
 	return "%d machines broken"%count
 
 func close():
@@ -155,27 +157,35 @@ func retro(): return event("retro")
 func press(): return event("press")
 
 func fill():
-	# Rows against both long walls and one island, with two-tile aisles.
+	# Rows against both long walls and islands between, with two-tile aisles.
 	# Occupied tiles are left alone, so an existing layout is kept. Anything that
 	# would cut an exhibit off from visitors is skipped.
 	game.guests.clear()
 	var added=0
-	var amenities=[[3,Vector2i(0,0),0],[5,Vector2i(6,0),0],[2,Vector2i(11,0),0],[4,Vector2i(11,6),2],[2,Vector2i(0,6),2],[3,Vector2i(8,6),2]]
+	var wide=game.area.x
+	var front=game.area.y-1
+	var middle=wide/2
+	var amenities=[[3,Vector2i(0,0),0],[5,Vector2i(middle,0),0],[2,Vector2i(wide-1,0),0],[4,Vector2i(wide-1,front),2],[2,Vector2i(0,front),2],[3,Vector2i(middle+2,front),2]]
 	for entry in amenities:
 		if (entry[0]==4 and game.has_cafe()) or (entry[0]==5 and game.has_speaker()): continue
 		added+=int(put(entry[1],entry[0],0,{},entry[2]))
 	var queues={}
 	for kind in DATA:
 		queues[kind]=Array(DATA[kind]).filter(func(row): return game.displayed(row.split("|")[0])==0)
-	for x in [1,9]: added+=int(next_exhibit(Vector2i(x,3),"Pinball",queues,1))
-	var kinds=DATA.keys().filter(func(kind): return kind!="Pinball")
 	var spots=[]
-	for x in 12:
-		spots.append([Vector2i(x,0),0])
-		if x in [0,3,4,7,8,11]: spots.append([Vector2i(x,3),0 if x%2 else 2])
-		if x<5 or x>7: spots.append([Vector2i(x,6),2])
+	for x in wide: spots.append([Vector2i(x,0),0])
+	for y in range(3,front-2,3):
+		for x in [1,wide-3]: added+=int(next_exhibit(Vector2i(x,y),"Pinball",queues,1))
+		for x in wide:
+			if x not in [middle-1,middle]: spots.append([Vector2i(x,y),0 if x%2 else 2])
+	for x in wide:
+		if absi(x-middle)>1: spots.append([Vector2i(x,front),2])
+	var kinds=DATA.keys().filter(func(kind): return kind!="Pinball")
 	var i=0
 	for spot in spots:
+		for skip in kinds.size():
+			if queues[kinds[i%kinds.size()]].size(): break
+			i+=1
 		if next_exhibit(spot[0],kinds[i%kinds.size()],queues,spot[1]):
 			added+=1
 			i+=1
@@ -204,7 +214,15 @@ func put(t,id,level,data,angle):
 	return true
 
 func cut_off():
-	# Exhibits that visitors cannot walk to.
+	# Exhibits that visitors cannot walk to, from one search of the whole floor.
 	var taken=game.blocked()
+	var reached={game.DOOR:true}
+	var queue=[game.DOOR]
+	for cell in queue:
+		for step in game.STEPS:
+			var next=cell+step
+			if reached.has(next) or taken.has(next) or not Rect2i(Vector2i.ZERO,game.area).has_point(next): continue
+			reached[next]=true
+			queue.append(next)
 	return game.tiles.keys().filter(func(t):
-		return game.tiles[t].id<2 and game.route(game.DOOR,game.stops(t),taken).is_empty())
+		return game.tiles[t].id<2 and not game.stops(t).any(func(cell): return reached.has(cell)))

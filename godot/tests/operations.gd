@@ -25,7 +25,10 @@ func run():
 		g.menu.get_child(-1).pressed.emit()
 		assert(is_equal_approx(g.room.camera.size,2.3) and g.room.focus.x==g.room.world(t).x)
 		await process_frame
-		assert(g.room.models[t].get_child_count()>75)
+		var corners=0
+		var joined=g.room.models[t].get_node("Joined").mesh
+		for surface in joined.get_surface_count(): corners+=joined.surface_get_array_len(surface)
+		assert(corners>75*24)
 	var power=g.bills()[1]
 	g.choose(2,0,{})
 	g.act(Vector2i(6,4))

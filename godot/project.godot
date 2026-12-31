@@ -1,7 +1,9 @@
 config_version=5
 [application]
 config/name="Rewired Museum Tycoon"
-run/main_scene="res://Museum.tscn"
+run/main_scene="res://Start.tscn"
+boot_splash/show_image=false
+boot_splash/bg_color=Color(0.0627451, 0.129412, 0.188235, 1)
 [display]
 window/size/viewport_width=1366
 window/size/viewport_height=768

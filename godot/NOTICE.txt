@@ -2,6 +2,9 @@ Re:Wired Museum Tycoon • Godot PC prototype
 
 All third-party names, trademarks and copyrights belong to their respective owners. Historical references imply no affiliation or endorsement. The artwork is illustrative. Star Tap and the BASIC exercises are museum activities.
 
+Exhibit notes: the extra facts in Facts.gd were written from general knowledge and
+have not been checked against the sources below.
+
 Historical reading
 Sinclair ZX81 and ZX Spectrum — Science Museum Group Collection
 Commodore 64, Computer Space, Pong and Space Invaders — The Strong National Museum of Play and Computer History Museum
@@ -19,6 +22,8 @@ Choose a purchase, then click a floor tile. Click a machine to inspect or repair
 3D edition
 Q and E orbit the camera. WASD pans. Mouse wheel zooms. Home resets.
 Press R during placement or while hovering an installed object to rotate it.
+Three buildings are available: 12 × 7, 16 × 10 and 20 × 13 tiles. Items that do not
+fit after a move go into free storage. Groups see more exhibits in larger buildings.
 The starter museum is empty. Buy coffee and snacks from Facilities.
 Beginner is the default. Click Beginner to enable Challenge.
 Exhibit shapes are stylised by category. Years refer to model or family
@@ -27,7 +32,8 @@ has not been independently confirmed. Display prices are game values.
 
 Operations
 Each 60-second day runs from 09:00 to 17:00 at normal speed.
-Office shows today's forecast and the last statement. Rent and electricity
+Office is a folder with tabs for staff, prices, marketing, finances and visitors.
+Charts show the last 14 closed days. Rent and electricity
 use the estate at closing. Wages accrue for time employed across all sites.
 Hire a cleaner or technician for automatic service, or click dropped rubbish
 and broken machines yourself. Increased litter slows new admissions.
