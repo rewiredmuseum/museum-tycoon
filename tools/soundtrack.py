@@ -1,4 +1,4 @@
-"""Original museum audio. Run with Python, NumPy, SciPy and FFmpeg with Flite."""
+"""Original museum audio. Run with Python, NumPy, SciPy and FFmpeg."""
 from pathlib import Path
 import subprocess
 import numpy as np
@@ -69,6 +69,3 @@ for name,notes,step in [
         wave=tone(n,step*2.8)
         y[a:a+len(wave)]+=wave
     write(out/(name+'.wav'),rate,(y*13000).astype('int16'))
-ff('-f','lavfi','-i',"flite=text='Greetings, Professor Falken.':voice=kal16",
-   '-af','asetrate=14400,aresample=22050,highpass=f=240,lowpass=f=3300,acrusher=bits=9:mix=0.6,aecho=0.85:0.8:44:0.18,adelay=130,volume=2',
-   str(out/'joshua.wav'))

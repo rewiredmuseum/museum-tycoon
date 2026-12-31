@@ -7,6 +7,7 @@ var voice=AudioStreamPlayer.new()
 var effects={}
 var levels={"Music":.48,"Effects":.55,"Speech":1.0}
 var muted=false
+static var station=""
 
 func _ready():
 	var config=ConfigFile.new()
@@ -27,6 +28,7 @@ func _ready():
 		effects[cue]=player
 	mix()
 	music.play()
+	music.stream_paused=not station.is_empty()
 
 func mix():
 	var master=0.0 if muted else 1.0

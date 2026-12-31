@@ -1010,8 +1010,33 @@ func retrieve(i):
 	stored_index=i
 	turn=o.get("turn",0)
 
+const RADIO = {
+	"Heart 70s":"heart70s",
+	"Heart 80s":"heart80s",
+	"Heart 90s":"heart90s",
+	"Heart 00s":"heart00s",
+	"Classic FM":"classicfm",
+	"Radio X":"radiox"
+}
+
+func radio_mode(station):
+	sound.station=station
+	sound.music.stream_paused=not station.is_empty()
+	audio_menu()
+
+func launch_station(station):
+	var url="https://www.globalplayer.com/live/%s/uk/"%RADIO[station]
+	if OS.shell_open(url)==OK:
+		radio_mode(station)
+	else:
+		show_menu("Could not open your browser")
+		var link=LineEdit.new()
+		link.text=url
+		link.editable=false
+		menu.add_child(link)
+
 func audio_menu():
-	show_menu("Audio   /   After Hours")
+	show_menu("Audio   /   "+("After Hours" if sound.station.is_empty() else sound.station+" in browser"))
 	for channel in sound.levels:
 		var row=HBoxContainer.new()
 		menu.add_child(row)
@@ -1032,3 +1057,15 @@ func audio_menu():
 		sound.toggle()
 		audio_button.text="Muted" if sound.muted else "Audio"
 		audio_menu())
+
+	var radio=Label.new()
+	radio.text="Internet radio   •   Opens Global Player in your browser.\nPress Play there, then return to the museum.\nGame volume and mute only affect game audio."
+	menu.add_child(radio)
+	var stations=GridContainer.new()
+	stations.columns=3
+	menu.add_child(stations)
+	for station in RADIO:
+		var choice=button(stations,station,launch_station.bind(station))
+		choice.custom_minimum_size.x=142
+	if not sound.station.is_empty():
+		button(menu,"Resume After Hours   •   Stop radio in browser first",radio_mode.bind(""))
