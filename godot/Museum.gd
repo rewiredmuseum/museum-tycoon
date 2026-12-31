@@ -168,6 +168,10 @@ func _process(dt):
 	status.text="RE:WIRED   /   %s    £%d       •       DAY %d       •       %d VISITS       •       %s"%[SITES[site],funds,1+int(elapsed/60),visits,"PAUSED" if speed==0 else str(speed)+"×"]
 	var costs=bills()
 	ledger.text="%02d:%02d    Bills £%d\n%d litter   •   %d faults"%[9+int(fmod(elapsed,60)/7.5),int(elapsed*8)%60,costs[0]+costs[1]+costs[2]+(18 if campaign else 0),litter[site].size(),tiles.values().filter(func(o): return o.broken).size()]
+	if debt_days>0:
+		ledger.text+="\nDebt warning %d/%d"%[debt_days,DEBT_LIMIT]
+		ledger.modulate=Color("ff957c")
+	else: ledger.modulate=Color("ffc778")
 	room.rubbish(litter[site])
 	room.sync(tiles,guests,hover)
 	var pending=null
@@ -191,6 +195,9 @@ var litter=[{}, {}, {}]
 var payroll=[0.0,0.0]
 var service=[0.0,0.0]
 var revenue=0
+const DEBT_LIMIT=3
+var debt_days=0
+var bankrupt=false
 var day_visits=0
 var report="No completed days yet."
 var ledger=Label.new()
@@ -215,13 +222,24 @@ func earn(amount):
 	funds+=amount
 	revenue+=amount
 
+func breakdown():
+	var extra=revenue-receipts[0]-receipts[1]-receipts[2]
+	return "Tickets £%d   •   Exhibits £%d   •   Café £%d   •   Prizes/other £%d"%[receipts[0],receipts[1],receipts[2],extra]
+
+func debt_warning():
+	return "Negative closes: %d of %d. Close at £0 or more to reset."%[debt_days,DEBT_LIMIT]
+
 func close_day():
+	if bankrupt: return
+	guests.clear()
 	var costs=bills()
 	var advertising=18 if campaign else 0
 	var total=costs[0]+costs[1]+costs[2]+advertising
 	funds-=total
+	debt_days=debt_days+1 if funds<0 else 0
+	bankrupt=debt_days>=DEBT_LIMIT
 	report="Day %d   •   %d guests   •   £%d takings\nRent £%d     Power £%d     Wages £%d\nOperating result £%d     Balance £%d"%[day(),day_visits,revenue,costs[0],costs[1],costs[2],revenue-total,funds]
-	report+="\nTickets £%d   •   Exhibits £%d   •   Café £%d   •   Ads £%d"%[receipts[0],receipts[1],receipts[2],advertising]
+	report+="\n"+breakdown()+"\nAdvertising £%d"%advertising
 	history.push_front("Day %d     %d visitors     £%d net"%[day(),day_visits,revenue-total])
 	if history.size()>5: history.pop_back()
 	campaign=false
@@ -229,18 +247,31 @@ func close_day():
 	payroll=[0.0,0.0]
 	revenue=0
 	day_visits=0
-	show_menu("Closing time   /   Day %d"%day())
+	show_menu("Bankrupt   /   Game over" if bankrupt else "Closing time   /   Day %d"%day())
 	var summary=Label.new()
 	summary.text=report
 	menu.add_child(summary)
+	if bankrupt:
+		summary.text+="\n\nThe museum closed below £0 for three consecutive days."
+		menu.get_child(1).hide()
+		button(menu,"New museum",func(): get_tree().reload_current_scene())
+		if FileAccess.file_exists(save_path): button(menu,"Load last save",load_game)
+		return
+	if debt_days>0:
+		summary.text+="\n\n"+debt_warning()
+		if debt_days==DEBT_LIMIT-1: summary.text+="\nFinal warning: another negative close ends the game."
 	menu.get_child(1).text="Start next day"
 
 func office():
 	show_menu("Museum office   /   Day %d"%day())
 	var info=Label.new()
 	var costs=bills()
-	info.text="Takings £%d   •   %d visitors today\nRent £%d     Electricity £%d     Wages so far £%d\nCurrent premises billed at closing. Wages accrue over time.\n\n%s\n\nCleaner collects litter. Technician restores machines."%[revenue,day_visits,costs[0],costs[1],costs[2],report]
-	info.text+="\nTickets £%d   •   Exhibits £%d   •   Café £%d   •   Ads £%d"%[receipts[0],receipts[1],receipts[2],18 if campaign else 0]
+	info.text="TODAY   •   £%d takings   •   %d admissions\n"%[revenue,day_visits]+breakdown()
+	if not tiles.values().any(func(o): return o.id<2 and not o.broken):
+		info.text+="\nAdmissions closed until a working exhibit is on display."
+	info.text+="\nRent £%d   •   Power £%d   •   Wages so far £%d   •   Ads £%d"%[costs[0],costs[1],costs[2],18 if campaign else 0]
+	if debt_days>0: info.text+="\n"+debt_warning()
+	info.text+="\n\nLAST CLOSED DAY\n"+report
 	menu.add_child(info)
 	button(menu,"Admission £%d   •   Marketing & performance   •   Appeal %d/100"%[ticket,appeal()],trade)
 	for i in 2:
@@ -343,7 +374,7 @@ func walk(g,dt):
 	if g.wait>0:
 		g.wait-=dt
 		return
-	if not tiles.has(g.dest) or tiles[g.dest].broken: g.exit=true
+	if not tiles.has(g.dest) or tiles[g.dest].id>=2 or tiles[g.dest].broken: g.exit=true
 	if not g.exit and stops(g.dest).has(g.cell):
 		var obj=tiles[g.dest]
 		var fee=obj.id+1+obj.level*2
@@ -379,6 +410,7 @@ func walk(g,dt):
 		if g.jam>8: guests.erase(g)
 
 func simulate(dt):
+	if bankrupt: return
 	maintain(dt)
 	arrival-=dt
 	if arrival<=0:
@@ -389,6 +421,7 @@ func simulate(dt):
 	elapsed+=dt
 
 func _unhandled_input(event):
+	if bankrupt: return
 	if event.is_action_pressed("ui_cancel"):
 		popup.hide()
 		select(-1)
@@ -559,7 +592,7 @@ func save_game():
 	if not file:
 		hint.text="Could not save"
 		return
-	file.store_var([funds,sites,visits,elapsed,lesson,site,staff,litter,payroll,revenue,day_visits,report,storage,ticket,campaign,receipts,history])
+	file.store_var([funds,sites,visits,elapsed,lesson,site,staff,litter,payroll,revenue,day_visits,report,storage,ticket,campaign,receipts,history,debt_days])
 	hint.text="Museum saved locally"
 
 func confirm_load():
@@ -567,33 +600,37 @@ func confirm_load():
 		hint.text="No local save yet"
 		return
 	show_menu("Replace current museum with saved game?")
-	button(menu,"Load museum",func():
-		var data=FileAccess.open(save_path,FileAccess.READ).get_var()
-		staff=data[6] if data.size()>6 else [false,false]
-		litter=data[7] if data.size()>7 else [{},{},{}]
-		payroll=data[8] if data.size()>8 else [0.0,0.0]
-		revenue=data[9] if data.size()>9 else 0
-		day_visits=data[10] if data.size()>10 else 0
-		report=data[11] if data.size()>11 else "No completed days yet."
-		service=[0.0,0.0]
-		storage=data[12] if data.size()>12 else []
-		ticket=data[13] if data.size()>13 else 2+data[5]
-		campaign=data[14] if data.size()>14 else false
-		receipts=data[15] if data.size()>15 else [0,0,0]
-		history=data[16] if data.size()>16 else []
-		funds=data[0]
-		sites=data[1]
-		for floor_tiles in sites: migrate(floor_tiles,true)
-		site=data[5]
-		tiles=sites[site]
-		visits=data[2]
-		elapsed=data[3]
-		lesson=data[4]
-		guests.clear()
-		select(-1)
-		consolidate()
-		if storage.size(): hint.text="%d items in storage   •   Open Premises to place them"%storage.size()
-		popup.hide())
+	button(menu,"Load museum",load_game)
+
+func load_game():
+	var data=FileAccess.open(save_path,FileAccess.READ).get_var()
+	bankrupt=false
+	debt_days=data[17] if data.size()>17 else 0
+	staff=data[6] if data.size()>6 else [false,false]
+	litter=data[7] if data.size()>7 else [{},{},{}]
+	payroll=data[8] if data.size()>8 else [0.0,0.0]
+	revenue=data[9] if data.size()>9 else 0
+	day_visits=data[10] if data.size()>10 else 0
+	report=data[11] if data.size()>11 else "No completed days yet."
+	service=[0.0,0.0]
+	storage=data[12] if data.size()>12 else []
+	ticket=data[13] if data.size()>13 else 2+data[5]
+	campaign=data[14] if data.size()>14 else false
+	receipts=data[15] if data.size()>15 else [0,0,0]
+	history=data[16] if data.size()>16 else []
+	funds=data[0]
+	sites=data[1]
+	for floor_tiles in sites: migrate(floor_tiles,true)
+	site=data[5]
+	tiles=sites[site]
+	visits=data[2]
+	elapsed=data[3]
+	lesson=data[4]
+	guests.clear()
+	select(-1)
+	consolidate()
+	if storage.size(): hint.text="%d items in storage   •   Open Premises to place them"%storage.size()
+	popup.hide()
 
 func inspect_item(o,t):
 	show_menu(o.get("name",NAMES[o.id][o.level])+"   /   Level "+str(o.level+1))
