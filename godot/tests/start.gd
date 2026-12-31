@@ -25,7 +25,13 @@ func run():
 		press(s,name)
 		for i in 3: await process_frame
 		assert(s.menu.get_combined_minimum_size().y<=680 and s.panel.size.x<=700)
-		press(s,"Back")
+		assert(s.menu.get_child(-1).get_global_rect().end.y<=768)
+		var esc=InputEventAction.new()
+		esc.action="ui_cancel"
+		esc.pressed=true
+		s._unhandled_input(esc)
+		assert(s.back==null)
+	assert(s.words(s,"one\r\ntwo").text=="one\ntwo")
 	press(s,"Credits")
 	press(s,"Software")
 	assert(s.menu.get_child(1).text.contains("Permission is hereby granted"))

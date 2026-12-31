@@ -9,6 +9,8 @@ var doors = [DOOR]          # Larger buildings have two or three door tiles.
 const PLACING = [0,1,2,3,7,8]    # 7 is the café, 8 the radio speaker.
 var save_path = "user://estate.save"
 const DATA=preload("res://Collection.gd").DATA
+const GAMES=preload("res://games/Index.gd")
+var best={}          # Highest score in each mini-game.
 const FACTS=preload("res://Facts.gd").MORE
 var room=preload("res://Gallery.gd").new()
 var beginner=true
@@ -664,7 +666,7 @@ func save_game():
 		hint.text="Could not save"
 		return
 	file.store_var([funds,sites,visits,elapsed,lesson,site,staff,litter,payroll,revenue,day_visits,report,storage,ticket,campaign,receipts,history,debt_days,
-		{"licence":licence_until,"renew":licence_renew,"ratings":ratings.save(),"events":events.save(),"records":folder.records,"opening":folder.opening}])
+		{"licence":licence_until,"renew":licence_renew,"ratings":ratings.save(),"events":events.save(),"records":folder.records,"opening":folder.opening,"best":best}])
 	hint.text="Museum saved locally"
 
 func confirm_load():
@@ -696,6 +698,7 @@ func load_game():
 	ratings.restore(extra.get("ratings",[0.0,0,[]]))
 	events.restore(extra.get("events",["",{},0,""]))
 	sound.tune(false)
+	best=extra.get("best",{})
 	folder.records=extra.get("records",[])
 	folder.opening=extra.get("opening",data[0])
 	funds=data[0]
@@ -745,7 +748,8 @@ func inspect_item(o,t):
 	if o.id<2:
 		reading("On display: %d     •     This unit: %d group visits   /   £%d"%[displayed(item_name(o)),o.get("plays",0),o.get("takings",0)]).modulate=Color("84dbce")
 	if o.get("kind","Computers" if o.id==0 else "")=="Computers": button(menu,"Museum lesson   /   Learn BASIC",basic)
-	if o.id==1 and o.get("kind","Arcade") in ["Arcade","Consoles","Pinball"]: button(menu,"Museum mini-game   /   Star Tap",arcade)
+	if o.id<2: button(menu,"Play   /   "+GAMES.GAMES[GAMES.pick(o,item_name(o))][0],play.bind(o,t))
+	if o.id==1 and o.get("kind","Arcade") in ["Arcade","Consoles"]: button(menu,"Quick challenge   /   Star Tap",arcade)
 	if o.id==4:
 		var rate=Label.new()
 		rate.text="Catering income   £%d per visitor"%[1,3,6][o.level]
@@ -864,6 +868,30 @@ func choose(id,level,data):
 	tier=level
 	hint.text="Place "+data.get("name",NAMES[id][level])+"   •   R rotate   •   Esc cancel"
 	popup.hide()
+
+func play(o,t):
+	var id=GAMES.pick(o,item_name(o))
+	show_menu(GAMES.GAMES[id][0]+"   /   "+item_name(o))
+	var game=load("res://games/%s.gd"%id).new()
+	game.easy=beginner
+	game.sound=sound
+	if id=="Pinball": game.accent=Color(["f16651","3baba8","f4ad41","8460ba"][absi(item_name(o).hash())%4])
+	menu.add_child(game)
+	var help=Label.new()
+	menu.add_child(help)
+	var note=func(): help.text="%s\nBest %d     •     %s"%[GAMES.GAMES[id][1],best.get(id,0),
+		"Prize already won here today" if o.get("won",0)==day() else "Reach the target for £25, once a day on each exhibit"]
+	note.call()
+	game.prize.connect(func():
+		sound.cue("win")
+		if o.get("won",0)!=day():
+			o.won=day()
+			earn(25)
+		note.call())
+	game.ended.connect(func(score):
+		best[id]=maxi(best.get(id,0),score)
+		note.call())
+	button(menu,"Back to the exhibit",inspect_item.bind(o,t))
 
 func start_challenge(kind,seconds):
 	show_menu(kind)

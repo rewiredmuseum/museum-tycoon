@@ -14,6 +14,8 @@ var bar=ProgressBar.new()
 var cover=ColorRect.new()
 var panel=PanelContainer.new()
 var menu=VBoxContainer.new()
+var scroll=ScrollContainer.new()
+var back=null         # Where Escape and the Back button lead.
 
 func _ready():
 	cover.size=Vector2(1366,768)
@@ -37,7 +39,8 @@ func _ready():
 
 func words(parent,text,points=17,color=Color.WHITE):
 	var label=Label.new()
-	label.text=text
+	# Windows line endings would otherwise show as double line breaks.
+	label.text=text.replace("\r","")
 	label.add_theme_font_size_override("font_size",points)
 	label.modulate=color
 	parent.add_child(label)
@@ -82,7 +85,12 @@ func open_menu():
 	add_child(panel)
 	menu.add_theme_constant_override("separation",10)
 	menu.alignment=BoxContainer.ALIGNMENT_CENTER
-	panel.add_child(menu)
+	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus=true
+	panel.add_child(scroll)
+	menu.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	menu.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	scroll.add_child(menu)
 	home()
 
 func showcase():
@@ -115,14 +123,20 @@ func button(title,action):
 	menu.add_child(b)
 	return b
 
-func page(title):
+func _unhandled_input(event):
+	if event.is_action_pressed("ui_cancel") and museum and back!=null:
+		sound.cue("click")
+		back.call()
+
+func page(title,parent=home):
+	back=parent
 	for child in menu.get_children():
 		menu.remove_child(child)
 		child.queue_free()
 	words(menu,title,34,GOLD)
 
 func home():
-	page("RE:WIRED\nMUSEUM TYCOON")
+	page("RE:WIRED\nMUSEUM TYCOON",null)
 	words(menu,"Collect it. Repair it. Open the doors.",17,Color("81edd6"))
 	var saved=FileAccess.file_exists(save_path)
 	var first=button("Continue",enter.bind("continue"))
@@ -150,9 +164,10 @@ func guide():
 	words(menu,"""1.  Open Build catalogue and place exhibits on the floor.
 2.  Visitors pay to come in and to use working exhibits.
 3.  Click broken machines to repair them, and litter to clear it.
-4.  Hire staff, set prices and read the charts in the Office.
-5.  Accept bookings from schools, coaches and the press.
-6.  Move to larger premises when you run out of floor.
+4.  Click any working exhibit to read about it and play its game.
+5.  Hire staff, set prices and read the charts in the Office.
+6.  Accept bookings from schools, coaches and the press.
+7.  Move to larger premises when you run out of floor.
 
 Three closings in a row below £0 end the game.
 
@@ -190,6 +205,7 @@ Played live. The game is not made or endorsed by LTBR.FM.
 Music, sound effects and artwork
 Original work made for this game
 Cheat voices generated with Flite
+Mini-games are our own designs
 
 Made with Godot Engine
 
@@ -200,9 +216,10 @@ Historical references imply no affiliation or endorsement.""",15)
 	button("Back",home)
 
 func licences():
-	page("Software licences")
+	page("Software licences",credits)
 	var text=TextEdit.new()
 	text.editable=false
+	text.focus_mode=Control.FOCUS_CLICK
 	text.wrap_mode=TextEdit.LINE_WRAPPING_BOUNDARY
 	text.custom_minimum_size=Vector2(470,480)
 	text.text="Godot Engine\n\n"+Engine.get_license_text()+"\n\nComponents used by Godot Engine\n"
