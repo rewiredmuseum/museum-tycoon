@@ -1,5 +1,5 @@
 extends RefCounted
-# Testing tools. Open with the ` key or F1, then type a quote or press a button.
+# Ctrl+Shift+C opens the cheat bar, as in The Sims. F1 opens the same cheats as buttons.
 
 const DATA=preload("res://Collection.gd").DATA
 const LIST=[
@@ -12,8 +12,66 @@ const LIST=[
 	["I'm gonna wreck it!","Wreck-It Ralph","Break machines, drop litter","wreck"],
 	["Joshua","WarGames","+ £1,000","joshua"]]
 var game
+var bar=PanelContainer.new()
+var entry=LineEdit.new()
+var reply=Label.new()
+var recent=""
 
 func _init(museum): game=museum
+
+func build_bar():
+	var style=StyleBoxFlat.new()
+	style.bg_color=Color("07131c")
+	style.set_content_margin_all(12)
+	bar.add_theme_stylebox_override("panel",style)
+	bar.size=Vector2(1366,70)
+	bar.z_index=5
+	var row=HBoxContainer.new()
+	row.add_theme_constant_override("separation",14)
+	bar.add_child(row)
+	entry.custom_minimum_size.x=560
+	entry.placeholder_text="Type a cheat, then Enter"
+	entry.keep_editing_on_text_submit=true
+	entry.add_theme_font_size_override("font_size",20)
+	row.add_child(entry)
+	row.add_child(reply)
+	reply.modulate=Color("ffcf80")
+	game.add_child(bar)
+	bar.hide()
+	entry.text_submitted.connect(submit)
+	entry.gui_input.connect(func(event):
+		if event is InputEventKey and event.pressed and event.keycode==KEY_UP:
+			entry.text=recent
+			entry.caret_column=recent.length()
+			entry.accept_event())
+
+func typing(): return bar.visible
+
+func toggle_bar():
+	if bar.visible:
+		close_bar()
+		return
+	entry.clear()
+	reply.text="help   •   list cheats          Esc   •   close"
+	bar.show()
+	entry.grab_focus()
+
+func close_bar():
+	entry.release_focus()
+	bar.hide()
+
+func submit(text):
+	recent=text
+	if plain(text)=="":
+		close_bar()
+	elif plain(text)=="help":
+		close_bar()
+		menu()
+	elif enter(text): close_bar()
+	else:
+		reply.text="No such cheat. Type help for the list."
+		game.sound.cue("miss")
+		entry.clear()
 
 static func plain(text):
 	var out=""
@@ -37,26 +95,17 @@ func run(action,quote=""):
 	game.hint.text=("“%s”   •   "%quote if quote!="" else "")+result
 
 func menu():
-	game.show_menu("Testing tools   /   Type a film quote or press a button")
-	var input=LineEdit.new()
-	input.placeholder_text="Quote, then Enter"
-	game.menu.add_child(input)
-	input.text_submitted.connect(func(text):
-		if not enter(text):
-			input.clear()
-			input.placeholder_text="Nothing happened. Hover a button for its quote."
-			game.sound.cue("miss"))
+	game.show_menu("Cheats   /   Ctrl+Shift+C to type them")
 	var grid=GridContainer.new()
 	grid.columns=2
 	game.menu.add_child(grid)
 	for row in LIST:
-		var b=game.button(grid,row[2],run.bind(row[3],row[0]))
-		b.tooltip_text="“%s”   %s"%[row[0],row[1]]
+		var b=game.button(grid,"%s\n“%s”"%[row[2],row[0]],run.bind(row[3],row[0]))
+		b.tooltip_text=row[1]
 		b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	for id in ["school","retro","press"]:
 		var b=game.button(grid,game.events.KINDS[id].title+" now",run.bind(id))
 		b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	input.grab_focus()
 
 func cash():
 	game.funds+=10000

@@ -25,7 +25,6 @@ var clock: Label
 var tiles = {}
 var guests = []
 var funds = 1500
-var cheat_keys = ""
 var sites = []
 var site = 0
 const SITES = ["Market Street", "Station Works", "Riverside Hall"]
@@ -82,7 +81,7 @@ func _ready():
 	add_child(sound)
 	add_child(room)
 	popup.visibility_changed.connect(func(): challenge="")
-	popup.visibility_changed.connect(func(): cheat_keys="")
+	popup.visibility_changed.connect(func(): cheats.close_bar())
 	sites.append(tiles)
 	for band in [Vector2(0,70),Vector2(650,118)]:
 		var bg=ColorRect.new()
@@ -166,12 +165,13 @@ func select(n):
 
 func _process(dt):
 	if challenge!="": tick_game(dt)
-	if not popup.visible:
+	if not popup.visible and not cheats.typing():
 		var dx=int(Input.is_key_pressed(KEY_D))-int(Input.is_key_pressed(KEY_A))
 		var dz=int(Input.is_key_pressed(KEY_S))-int(Input.is_key_pressed(KEY_W))
 		room.angle+=(int(Input.is_key_pressed(KEY_E))-int(Input.is_key_pressed(KEY_Q)))*dt*1.6
 		room.focus=(room.focus+Vector3(dx,0,dz).rotated(Vector3.UP,room.angle)*dt*5).clamp(Vector3(-6,0,-4),Vector3(6,.6,4))
 		room.orbit()
+	if not popup.visible:
 		hover=room.pick(get_global_mouse_position(),tool in [-1,4,5,6] and moving==null)
 	if not popup.visible and speed>0:
 		simulate(dt*speed)
@@ -459,22 +459,26 @@ func simulate(dt):
 	if int((elapsed+dt)/60)>int(elapsed/60): close_day()
 	elapsed+=dt
 
+func _input(event):
+	# Ctrl+Shift+C, as in The Sims. Ctrl+Alt+C and ` work too.
+	if bankrupt or popup.visible or not event is InputEventKey or not event.pressed or event.echo: return
+	var combo=event.keycode==KEY_C and event.ctrl_pressed and (event.shift_pressed or event.alt_pressed)
+	if combo or event.keycode==KEY_QUOTELEFT:
+		cheats.toggle_bar()
+		get_viewport().set_input_as_handled()
+	elif cheats.typing() and event.keycode==KEY_ESCAPE:
+		cheats.close_bar()
+		get_viewport().set_input_as_handled()
+
 func _unhandled_input(event):
 	if bankrupt: return
 	if event.is_action_pressed("ui_cancel"):
 		popup.hide()
 		select(-1)
 	if popup.visible: return
+	if cheats.typing() and event is InputEventKey: return
 	if event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode!=KEY_SHIFT:
-			if event.ctrl_pressed or event.alt_pressed or event.meta_pressed or event.unicode==0:
-				cheat_keys=""
-			else:
-				cheat_keys=(cheat_keys+String.chr(event.unicode).to_lower()).right(6)
-				if cheat_keys=="joshua":
-					cheat_keys=""
-					cheats.run("joshua")
-		if event.keycode in [KEY_QUOTELEFT,KEY_F1]:
+		if event.keycode==KEY_F1:
 			cheats.menu()
 			get_viewport().set_input_as_handled()
 			return
@@ -1072,6 +1076,7 @@ var event_text=Label.new()
 var event_choice=HBoxContainer.new()
 
 func build_hud():
+	cheats.build_bar()
 	rating_button=button(self,"",ratings.menu)
 	rating_button.position=Vector2(1118,82)
 	rating_button.size=Vector2(230,42)

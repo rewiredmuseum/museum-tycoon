@@ -53,5 +53,6 @@ Click the stars for the breakdown and comments. Ratings change visitor demand.
 Bookings are offered from day 2 and take place the day after you accept.
 
 Testing tools
-Press ` or F1, then type a film quote or press a button. The voices are
+Press Ctrl+Shift+C (or Ctrl+Alt+C, or `) for the cheat bar and type a film
+quote. Type help, or press F1, for the full list as buttons. The voices are
 computer-generated with Flite. No film audio is used.
