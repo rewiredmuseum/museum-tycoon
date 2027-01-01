@@ -1,10 +1,12 @@
 extends Node2D
 # Loading screen, start menu, settings and credits.
 
+const Plan=preload("res://Plan.gd")
+const Style=preload("res://Style.gd")
 const MUSEUM="res://Museum.tscn"
 const SHORTEST=1.2   # Seconds the loading screen stays up, so it does not flash by.
-const INK=Color("102130")
-const GOLD=Color("ffcf80")
+const INK=Color("191b1f")
+const GOLD=Color("e6c88f")
 var save_path="user://estate.save"
 var waited=0.0
 var museum: PackedScene
@@ -22,11 +24,12 @@ func _ready():
 	cover.color=INK
 	add_child(cover)
 	var title=words(cover,"RE:WIRED MUSEUM TYCOON",44,GOLD)
+	title.add_theme_font_override("font",Style.title_font())
 	centre(title,290)
 	bar.position=Vector2(433,380)
 	bar.size=Vector2(500,14)
 	bar.show_percentage=false
-	for part in [["background","294455"],["fill","81edd6"]]:
+	for part in [["background","33363c"],["fill","c9a86a"]]:
 		var style=StyleBoxFlat.new()
 		style.bg_color=Color(part[1])
 		style.set_corner_radius_all(7)
@@ -34,7 +37,7 @@ func _ready():
 	cover.add_child(bar)
 	var data=preload("res://Collection.gd").DATA
 	var row=data[data.keys().pick_random()].pick_random().split("|")
-	centre(words(cover,"%s, %s\n%s"%[row[0],row[1],row[2]],18,Color("b6c8d3")),420)
+	centre(words(cover,"%s, %s\n%s"%[row[0],row[1],row[2]],18,Style.SOFT),420)
 	ResourceLoader.load_threaded_request(MUSEUM)
 
 func words(parent,text,points=17,color=Color.WHITE):
@@ -78,7 +81,7 @@ func open_menu():
 	sound=load("res://Sound.gd").new()
 	add_child(sound)
 	var style=StyleBoxFlat.new()
-	style.bg_color=Color("102130f2")
+	style.bg_color=Color("191b1ff0")
 	style.set_content_margin_all(44)
 	panel.add_theme_stylebox_override("panel",style)
 	panel.size=Vector2(560,768)
@@ -111,12 +114,7 @@ func button(title,action):
 	b.text=title
 	b.custom_minimum_size=Vector2(0,48)
 	b.add_theme_font_size_override("font_size",18)
-	for state in ["normal","hover","pressed","focus","disabled"]:
-		var style=StyleBoxFlat.new()
-		style.bg_color=Color({"normal":"294455","disabled":"1b2f3d"}.get(state,"116c70"))
-		style.set_corner_radius_all(7)
-		style.set_content_margin_all(10)
-		b.add_theme_stylebox_override(state,style)
+	Style.button(b,menu.get_child_count()<3)
 	b.pressed.connect(func():
 		sound.cue("click")
 		action.call())
@@ -133,30 +131,62 @@ func page(title,parent=home):
 	for child in menu.get_children():
 		menu.remove_child(child)
 		child.queue_free()
-	words(menu,title,34,GOLD)
+	Style.title(words(menu,title,34,GOLD),38)
 
 func home():
 	page("RE:WIRED\nMUSEUM TYCOON",null)
-	words(menu,"Collect it. Repair it. Open the doors.",17,Color("81edd6"))
+	words(menu,"Collect it. Repair it. Open the doors.",17,Style.SOFT)
 	var saved=FileAccess.file_exists(save_path)
 	var first=button("Continue",enter.bind("continue"))
 	first.disabled=not saved
 	var fresh=button("New museum",choose)
 	button("How to play",guide)
 	button("Sound",settings)
+	button("Graphics",graphics)
 	button("Credits",credits)
 	button("Quit",func(): get_tree().quit())
 	(first if saved else fresh).grab_focus()
 
+var shape=0
+
+func outline():
+	# A new building outline, shown empty beside the menu.
+	shape=randi_range(1,1<<30)
+	gallery.build(Vector2i(12,7),0,[Vector2i(6,6)],Plan.make(Vector2i(12,7),[Vector2i(6,6)],shape))
+	gallery.camera.size=17
+
 func choose():
-	page("New museum")
-	if FileAccess.file_exists(save_path): words(menu,"Your saved museum is kept until you press Save in the new one.",15,Color("b6c8d3"))
-	button("Beginner   •   More time and lives in repairs and games",enter.bind("")).grab_focus()
+	page("New museum",leave)
+	outline()
+	var size_=words(menu,"",16)
+	var describe=func(): size_.text="Every building has its own shape. This one has %d tiles.\nYou can rebuild it later, for a price."%gallery.plan.cells.size()
+	describe.call()
+	button("Show me another building",func():
+		outline()
+		describe.call()).grab_focus()
+	if FileAccess.file_exists(save_path): words(menu,"Your saved museum is kept until you press Save in the new one.",15,Style.SOFT)
+	button("Beginner   •   More time and lives in repairs and games",enter.bind("beginner"))
 	button("Challenge   •   Shorter times, fewer lives",enter.bind("challenge"))
-	button("Back",home)
+	button("Back",leave)
+
+func leave():
+	gallery.build(Vector2i(12,7))
+	gallery.camera.size=17
+	gallery.sync(showcase(),[],Vector2i(-1,-1))
+	home()
+
+func graphics():
+	page("Graphics")
+	words(menu,"Detailed looks best and suits a dedicated graphics card.\nChoose a lower setting if the game feels slow." if gallery.detailed() else "This computer is using the basic renderer,\nso some lighting effects are off.",16)
+	for i in gallery.LEVELS.size():
+		Style.button(button(gallery.LEVELS[i],func():
+			gallery.set_quality(i)
+			graphics()),gallery.quality==i)
+	button("Back",home).grab_focus()
 
 func enter(how):
-	if how!="": get_tree().root.set_meta(how,true)
+	if how=="continue" or how=="challenge": get_tree().root.set_meta(how,true)
+	if how!="continue" and shape: get_tree().root.set_meta("shape",shape)
 	get_tree().change_scene_to_packed(museum)
 
 func guide():
@@ -167,7 +197,8 @@ func guide():
 4.  Click any working exhibit to read about it and play its game.
 5.  Hire staff, set prices and read the charts in the Office.
 6.  Accept bookings from schools, coaches and the press.
-7.  Move to larger premises when you run out of floor.
+7.  Use Building works to add rooms, walls and floor space.
+8.  Move to larger premises when you need more.
 
 Three closings in a row below £0 end the game.
 
@@ -206,6 +237,7 @@ Music, sound effects and artwork
 Original work made for this game
 Cheat voices generated with Flite
 Mini-games are our own designs
+Title lettering is Playfair Display, under the Open Font License
 
 Made with Godot Engine
 

@@ -137,7 +137,7 @@ func wreck():
 			count+=1
 	var taken=game.blocked()
 	for i in 40:
-		var t=Vector2i(randi_range(0,game.area.x-1),randi_range(0,game.area.y-1))
+		var t=game.plan.cells.keys().pick_random()
 		if t not in game.doors and not taken.has(t) and game.litter[game.site].size()<12: game.litter[game.site][t]=true
 	return "%d machines broken"%count
 
@@ -180,6 +180,9 @@ func fill():
 			if x not in [middle-1,middle]: spots.append([Vector2i(x,y),0 if x%2 else 2])
 	for x in wide:
 		if absi(x-middle)>1: spots.append([Vector2i(x,front),2])
+	# Parts of the building beyond the original rectangle.
+	for cell in game.plan.cells:
+		if not Rect2i(Vector2i.ZERO,game.area).has_point(cell) and posmod(cell.x+cell.y,2)==0: spots.append([cell,0])
 	var kinds=DATA.keys().filter(func(kind): return kind!="Pinball")
 	var i=0
 	for spot in spots:
@@ -221,7 +224,7 @@ func cut_off():
 	for cell in queue:
 		for step in game.STEPS:
 			var next=cell+step
-			if reached.has(next) or taken.has(next) or not Rect2i(Vector2i.ZERO,game.area).has_point(next): continue
+			if reached.has(next) or taken.has(next) or not game.plan.passable(cell,next): continue
 			reached[next]=true
 			queue.append(next)
 	return game.tiles.keys().filter(func(t):

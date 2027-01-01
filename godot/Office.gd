@@ -180,7 +180,7 @@ func prices():
 func marketing():
 	text(page,"Marketing",20)
 	tiles([
-		["Appeal","%d / 100"%game.appeal(),"Variety, amenities, faults and litter"],
+		["Appeal","%d / 100"%game.appeal(),"Variety, amenities, themed rooms, upkeep"],
 		["Effect of rating","%+d%%"%roundi((game.ratings.demand()-1)*100),"on visitor demand"],
 		["New group every","%.1f s"%game.interval(),"target, if there is room"]])
 	var ad=game.button(page,"Run local advertising   •   £18 until closing   •   +45% demand",func():
@@ -258,6 +258,6 @@ func record(costs_,advertising,licence,total):
 		"other":game.revenue-game.receipts[0]-game.receipts[1]-game.receipts[2],
 		"rent":costs_[0],"power":costs_[1],"wages":costs_[2],"ads":advertising,"licence":licence,
 		"spent":opening+game.revenue-total-game.funds,
-		"balance":game.funds,"rating":game.ratings.reputation})
+		"shut":game.works.job.size()>0,"balance":game.funds,"rating":game.ratings.reputation})
 	records=records.slice(-KEEP)
 	opening=game.funds

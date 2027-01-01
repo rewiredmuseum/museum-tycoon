@@ -6,6 +6,11 @@ const SIZES = [Vector2i(12,7),Vector2i(16,10),Vector2i(20,13)]
 var area = SIZES[0]
 var DOOR = Vector2i(6,6)    # Middle of the front wall, set by enter_site.
 var doors = [DOOR]          # Larger buildings have two or three door tiles.
+const Plan=preload("res://Plan.gd")
+const Style=preload("res://Style.gd")
+var plan             # Floor plan of the current building.
+var plans=[null,null,null]
+var plan_seed=0      # 0 gives plain rectangles, any other number its own outlines.
 const PLACING = [0,1,2,3,7,8]    # 7 is the café, 8 the radio speaker.
 var save_path = "user://estate.save"
 const DATA=preload("res://Collection.gd").DATA
@@ -70,13 +75,7 @@ func button(parent, title, action):
 	b.pressed.connect(sound.cue.bind("click"))
 	b.pressed.connect(action)
 	b.focus_mode = Control.FOCUS_NONE
-	for state in ["normal","hover","pressed"]:
-		var style = StyleBoxFlat.new()
-		style.bg_color = Color("294455") if state=="normal" else Color("116c70")
-		style.set_corner_radius_all(7)
-		style.content_margin_left = 13
-		style.content_margin_right = 13
-		b.add_theme_stylebox_override(state,style)
+	Style.button(b)
 	parent.add_child(b)
 	return b
 
@@ -86,79 +85,65 @@ var audio_button: Button
 func _ready():
 	add_child(sound)
 	add_child(room)
+	if get_tree().root.has_meta("shape"):
+		plan_seed=get_tree().root.get_meta("shape")
+		get_tree().root.remove_meta("shape")
 	enter_site(0)
 	popup.visibility_changed.connect(func(): challenge="")
 	popup.visibility_changed.connect(func(): cheats.close_bar())
 	sites.append(tiles)
-	for band in [Vector2(0,70),Vector2(650,118)]:
-		var bg=ColorRect.new()
-		bg.position.y=band.x
-		bg.size=Vector2(1366,band.y)
-		bg.color=Color("102130")
-		add_child(bg)
-	var bar = HBoxContainer.new()
-	add_child(bar)
-	bar.position = Vector2(18,15)
-	bar.add_child(status)
-	status.custom_minimum_size.x = 695
-	bar.add_child(ledger)
-	ledger.custom_minimum_size.x=195
-	ledger.modulate=Color("ffc778")
-	status.add_theme_font_size_override("font_size",20)
-	bar.move_child(status,0)
-	status.modulate = Color("81edd6")
-	for n in [0,1,2,4]:
-		button(bar,"Pause" if n==0 else str(n)+"×",func(): speed=n)
-	var dock = HBoxContainer.new()
+	build_bar()
+	dock = HBoxContainer.new()
 	add_child(dock)
-	dock.position = Vector2(18,696)
-	dock.add_theme_constant_override("separation",9)
-	button(dock,"＋ Build catalogue",func(): catalogue(0))
+	dock.position = Vector2(18,698)
+	dock.add_theme_constant_override("separation",7)
+	Style.button(button(dock,"＋ Build catalogue",func(): catalogue(0)),true)
 	button(dock,"Facilities",func(): catalogue(8))
+	button(dock,"Building works",works.open)
+	gap(dock)
+	button(dock,"Move",func(): select(4))
 	button(dock,"Rotate",func(): select(6))
+	button(dock,"Sell",func(): select(5))
 	button(dock,"View ↻",func(): room.angle+=PI/2; room.orbit())
+	gap(dock)
 	if get_tree().root.has_meta("challenge"):
 		beginner=false
 		get_tree().root.remove_meta("challenge")
+	button(dock,"Office",func(): folder.open("Overview"))
+	button(dock,"Premises",premises)
+	gap(dock)
 	var difficulty=button(dock,"Beginner" if beginner else "Challenge",func(): pass)
 	difficulty.tooltip_text="Click to switch between Beginner and Challenge"
 	difficulty.pressed.connect(func():
 		beginner=not beginner
 		difficulty.text="Beginner" if beginner else "Challenge")
-	button(dock,"Office",func(): folder.open("Overview"))
-	button(dock,"Premises",premises)
-	button(dock,"Move",func(): select(4))
-	button(dock,"Sell",func(): select(5))
-	button(dock,"Save",save_game)
-	button(dock,"Load",func(): confirm_load())
 	button(dock,"Menu",pause_menu)
 	audio_button=button(dock,"Muted" if sound.muted else "Audio",audio_menu)
 	audio_button.tooltip_text="Volume controls   •   M to mute"
 	var rights=Label.new()
 	rights.text="Copyright notice   •   All third-party names, trademarks and copyrights belong to their respective owners. Historical references imply no affiliation or endorsement."
 	rights.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-	rights.add_theme_font_size_override("font_size",12)
-	rights.modulate=Color("b6c8d3")
-	rights.position=Vector2(0,749)
+	rights.add_theme_font_size_override("font_size",11)
+	rights.modulate=Style.SOFT
+	rights.position=Vector2(0,748)
 	rights.size.x=1366
 	add_child(rights)
 	add_child(hint)
-	hint.position = Vector2(0,660)
+	hint.position = Vector2(0,652)
 	hint.size.x = 1366
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hint.modulate = Color("ffcf80")
+	hint.modulate = Color("e6c88f")
+	hint.add_theme_constant_override("outline_size",7)
+	hint.add_theme_color_override("font_outline_color",Color(0,0,0,.75))
 	select(-1)
 	build_hud()
 	var shade=ColorRect.new()
 	shade.size=Vector2(1366,768)
-	shade.color=Color("07182988")
+	shade.color=Color(0,0,0,.5)
 	add_child(shade)
 	add_child(popup)
 	popup.visibility_changed.connect(func(): shade.visible=popup.visible)
-	var panel = StyleBoxFlat.new()
-	panel.bg_color = Color("142735")
-	panel.set_corner_radius_all(14)
-	panel.set_content_margin_all(24)
+	var panel = Style.panel()
 	popup.add_theme_stylebox_override("panel",panel)
 	popup_style=panel
 	popup.add_child(menu)
@@ -168,8 +153,94 @@ func _ready():
 		get_tree().root.remove_meta("continue")
 		load_game()
 
+func gap(parent):
+	var space=Control.new()
+	space.custom_minimum_size.x=8
+	parent.add_child(space)
+
+var figures={}
+var dock: HBoxContainer
+var speeds=[]
+
+func build_bar():
+	for band in [[0,68,1],[688,80,0]]:
+		var strip=Panel.new()
+		strip.position=Vector2(-4,band[0]-(6 if band[2] else 0))
+		strip.size=Vector2(1374,band[1]+6)
+		strip.add_theme_stylebox_override("panel",Style.box(Style.PANEL,0,0,Color(Style.BRASS,.5),14))
+		strip.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		add_child(strip)
+	status.position=Vector2(20,6)
+	Style.title(status,23)
+	add_child(status)
+	ledger.position=Vector2(21,39)
+	ledger.add_theme_font_size_override("font_size",13)
+	add_child(ledger)
+	var row=HBoxContainer.new()
+	row.position=Vector2(330,8)
+	row.add_theme_constant_override("separation",26)
+	add_child(row)
+	for name_ in ["Funds","Today","Time","Visitors","Bills due","Upkeep"]:
+		var column=VBoxContainer.new()
+		column.add_theme_constant_override("separation",-3)
+		column.custom_minimum_size.x={"Upkeep":128,"Time":104}.get(name_,76)
+		row.add_child(column)
+		var caption=Label.new()
+		caption.text=name_.to_upper()
+		caption.add_theme_font_size_override("font_size",11)
+		caption.add_theme_color_override("font_color",Style.SOFT)
+		column.add_child(caption)
+		var value=Label.new()
+		value.add_theme_font_size_override("font_size",19 if name_!="Upkeep" else 15)
+		value.add_theme_color_override("font_color",Style.TEXT)
+		column.add_child(value)
+		figures[name_]=value
+	var keys=HBoxContainer.new()
+	keys.position=Vector2(1108,12)
+	keys.add_theme_constant_override("separation",4)
+	add_child(keys)
+	for n in [0,1,2,4]:
+		var b=button(keys,"❚❚" if n==0 else str(n)+"×",func(): speed=n)
+		b.custom_minimum_size=Vector2(57,42)
+		b.tooltip_text="Pause" if n==0 else "Play at %d× speed"%n
+		speeds.append([n,b])
+
+var shown_speed=-1
+
+func update_bar():
+	var costs=bills()
+	status.text=SITES[site]
+	ledger.text="Closed for works, "+works.status() if works.job.size() else "Ticket £%d   •   %s"%[ticket,"advertising today" if campaign else "%d tiles"%plan.cells.size()]
+	ledger.modulate=Style.SOFT
+	if debt_days>0:
+		ledger.text="Debt warning %d of %d"%[debt_days,DEBT_LIMIT]
+		ledger.modulate=Color("ff8d72")
+	elif works.job.size(): ledger.modulate=Color("f0b45c")
+	figures["Funds"].text=folder.money(funds)
+	figures["Funds"].modulate=Color("ff8d72") if funds<0 else Color.WHITE
+	figures["Today"].text="+£%d"%revenue
+	figures["Time"].text="Day %d   %02d:%02d"%[day(),9+int(fmod(elapsed,60)/7.5),int(elapsed*8)%60]
+	figures["Visitors"].text=str(day_visits)
+	figures["Bills due"].text="£%d"%(costs[0]+costs[1]+costs[2]+(18 if campaign else 0))
+	var faults=tiles.values().filter(func(o): return o.broken).size()
+	figures["Upkeep"].text="%d litter  •  %d fault%s"%[litter[site].size(),faults,"" if faults==1 else "s"]
+	figures["Upkeep"].modulate=Color("ffb38a") if faults or litter[site].size()>3 else Color.WHITE
+	if shown_speed!=speed:
+		shown_speed=speed
+		for pair in speeds: Style.button(pair[1],pair[0]==speed)
+
+func graphics_menu():
+	show_menu("Graphics")
+	reading("Detailed needs a dedicated graphics card for the largest building. If the\ngame feels slow, choose a lower setting." if room.detailed() else "This computer is using the basic renderer, so some lighting effects are off.")
+	for i in room.LEVELS.size():
+		Style.button(button(menu,room.LEVELS[i],func():
+			room.set_quality(i)
+			graphics_menu()),room.quality==i)
+
 func pause_menu():
 	show_menu("Menu")
+	button(menu,"Load museum",confirm_load)
+	button(menu,"Graphics",graphics_menu)
 	button(menu,"Save museum",func():
 		save_game()
 		popup.hide())
@@ -195,24 +266,19 @@ func _process(dt):
 		var dx=int(Input.is_key_pressed(KEY_D))-int(Input.is_key_pressed(KEY_A))
 		var dz=int(Input.is_key_pressed(KEY_S))-int(Input.is_key_pressed(KEY_W))
 		room.angle+=(int(Input.is_key_pressed(KEY_E))-int(Input.is_key_pressed(KEY_Q)))*dt*1.6
-		room.focus=(room.focus+Vector3(dx,0,dz).rotated(Vector3.UP,room.angle)*dt*5).clamp(Vector3(-area.x/2.0,0,-area.y/2.0-.5),Vector3(area.x/2.0,.6,area.y/2.0+.5))
+		room.focus=(room.focus+Vector3(dx,0,dz).rotated(Vector3.UP,room.angle)*dt*5).clamp(Vector3(-area.x/2.0-4,0,-area.y/2.0-4),Vector3(area.x/2.0+4,.6,area.y/2.0+.5))
 		room.orbit()
-	if not popup.visible:
+	if works.active: hover=Vector2i(-99,-99)
+	elif not popup.visible:
 		hover=room.pick(get_global_mouse_position(),tool in [-1,4,5,6] and moving==null)
-	if not popup.visible and speed>0:
+	if not popup.visible and speed>0 and not works.active:
 		simulate(dt*speed)
-	status.text="RE:WIRED   /   %s   £%d    •    DAY %d    •    %d VISITS    •    %s"%[SITES[site],funds,1+int(elapsed/60),visits,"PAUSED" if speed==0 else str(speed)+"×"]
 	update_hud()
-	var costs=bills()
-	ledger.text="%02d:%02d    Bills £%d\n%d litter   •   %d faults"%[9+int(fmod(elapsed,60)/7.5),int(elapsed*8)%60,costs[0]+costs[1]+costs[2]+(18 if campaign else 0),litter[site].size(),tiles.values().filter(func(o): return o.broken).size()]
-	if debt_days>0:
-		ledger.text+="\nDebt warning %d/%d"%[debt_days,DEBT_LIMIT]
-		ledger.modulate=Color("ff957c")
-	else: ledger.modulate=Color("ffc778")
+	update_bar()
 	room.rubbish(litter[site])
 	room.sync(tiles,guests,hover)
 	var pending=null
-	if not popup.visible and hover not in doors and not tiles.has(hover) and Rect2i(Vector2i.ZERO,area).has_point(hover):
+	if not popup.visible and hover not in doors and not tiles.has(hover) and plan.has(hover):
 		if moving!=null:
 			pending=tiles[moving]
 		elif tool in PLACING:
@@ -220,7 +286,7 @@ func _process(dt):
 			pending.merge(chosen)
 	if pending!=null and not fits(hover,pending,turn,moving): pending=null
 	room.preview(pending,hover,turn)
-	if not popup.visible and tool==-1:
+	if not popup.visible and tool==-1 and not works.active:
 		hover=anchor(hover)
 		if tiles.has(hover):
 			var o=tiles[hover]
@@ -247,7 +313,8 @@ func bills():
 	var power=0
 	var difficulty=mini(10,int((day()-1)/2))
 	for i in [site]:
-		rent+=[8,28,55][i]+difficulty*2
+		# The base rent covers the original floor space.
+		rent+=[8,28,55][i]+difficulty*2+maxi(0,(plan.cells.size()-SIZES[i].x*SIZES[i].y*6/5)/5)
 		for o in sites[i].values():
 			power+=1
 			if o.id<2 or o.id==4:
@@ -295,21 +362,22 @@ func close_day():
 	payroll=[0.0,0.0]
 	revenue=0
 	day_visits=0
-	show_menu("Bankrupt   /   Game over" if bankrupt else "Closing time   /   Day %d"%day())
 	sound.cue("loss" if bankrupt else "closing")
-	var summary=Label.new()
-	summary.text=report
-	menu.add_child(summary)
 	if bankrupt:
-		summary.text+="\n\nThe museum closed below £0 for three consecutive days."
+		show_menu("Bankrupt   /   Game over")
+		var summary=Label.new()
+		summary.text=report+"\n\nThe museum closed below £0 for three consecutive days."
+		menu.add_child(summary)
 		menu.get_child(1).hide()
-		button(menu,"New museum",func(): get_tree().reload_current_scene())
+		button(menu,"New museum",func():
+			get_tree().root.set_meta("shape",randi())
+			get_tree().reload_current_scene())
 		if FileAccess.file_exists(save_path): button(menu,"Load last save",load_game)
 		return
-	if debt_days>0:
-		summary.text+="\n\n"+debt_warning()
-		if debt_days==DEBT_LIMIT-1: summary.text+="\nFinal warning: another negative close ends the game."
-	menu.get_child(1).text="Start next day"
+	sheet.extra=licence+booking
+	sheet.star=sheet.best()
+	sheet.show()
+	for o in tiles.values(): o.erase("today")
 
 func office():
 	folder.open()
@@ -354,7 +422,7 @@ func stops(t):
 	for cell in [cells.back(),t]:
 		for offset in [0,1,3,2]:
 			var dest=cell+STEPS[(facing+offset)%4]
-			if not cells.has(dest) and dest not in doors: result.append(dest)
+			if not cells.has(dest) and dest not in doors and plan.passable(cell,dest): result.append(dest)
 	return result
 
 func route(start,ends,taken):
@@ -369,13 +437,14 @@ func route(start,ends,taken):
 			return path
 		for d in steps:
 			var next=cell+d
-			if not Rect2i(Vector2i.ZERO,area).has_point(next) or parent.has(next) or taken.has(next): continue
+			if parent.has(next) or taken.has(next) or not plan.passable(cell,next): continue
 			parent[next]=cell
 			queue.append(next)
 	return []
 
 func admit(visit={}):
 	# An empty visit is a walk-in group. Bookings pass their own details.
+	if works.job.size(): return false
 	var taken=blocked()
 	var free=doors.filter(func(d): return not taken.has(d))
 	if free.is_empty(): return false
@@ -429,6 +498,7 @@ func walk(g,dt):
 		earn(fee)
 		receipts[1]+=fee
 		obj.plays=obj.get("plays",0)+1
+		obj.today=obj.get("today",0)+1
 		obj.takings=obj.get("takings",0)+fee
 		obj.uses+=1
 		obj.broken=obj.uses>=maxi(6,16+obj.level*4-day())
@@ -458,7 +528,7 @@ func walk(g,dt):
 			# Step aside when two groups meet in a narrow passage.
 			for step in STEPS:
 				var side=g.cell+step
-				if Rect2i(Vector2i.ZERO,area).has_point(side) and not taken.has(side):
+				if plan.passable(g.cell,side) and not taken.has(side):
 					g.next=side
 					g.jam=0.0
 					break
@@ -467,7 +537,8 @@ func walk(g,dt):
 func simulate(dt):
 	if bankrupt: return
 	maintain(dt)
-	events.tick(dt)
+	works.tick(dt)
+	if works.job.is_empty(): events.tick(dt)
 	arrival-=dt
 	if arrival<=0:
 		arrival=.5
@@ -490,6 +561,9 @@ func _input(event):
 func _unhandled_input(event):
 	if bankrupt: return
 	if event.is_action_pressed("ui_cancel"):
+		if works.active:
+			works.close()
+			return
 		popup.hide()
 		select(-1)
 	if popup.visible: return
@@ -503,7 +577,7 @@ func _unhandled_input(event):
 			sound.toggle()
 			audio_button.text="Muted" if sound.muted else "Audio"
 		if event.keycode==KEY_HOME:
-			room.focus=Vector3.ZERO
+			room.focus=room.centre
 			room.angle=.57
 			room.camera.size=room.home
 		if event.keycode==KEY_R:
@@ -511,8 +585,10 @@ func _unhandled_input(event):
 				turn=(turn+1)%4
 				hint.text="Facing %d°   •   Click to place   •   R rotate   •   Esc cancel"%(turn*90)
 			elif tiles.has(hover): rotate_tile(hover)
+	if works.active: works.input(event)
 	if event is InputEventMouseButton and event.pressed:
 		if event.button_index==MOUSE_BUTTON_LEFT:
+			if works.active: return
 			act(room.pick(event.position,tool in [-1,4,5,6] and moving==null))
 		elif event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
 			room.camera.size=clampf(room.camera.size+(1 if event.button_index==MOUSE_BUTTON_WHEEL_DOWN else -1),1.6,room.home*1.4)
@@ -529,9 +605,15 @@ func anchor(t):
 		if t in footprint(origin,tiles[origin],tiles[origin].get("turn",0)): return origin
 	return t
 
+func stands(t,o,angle=null):
+	# On the floor, clear of the entrance, and not through an inside wall.
+	var cells=footprint(t,o,o.get("turn",0) if angle==null else angle)
+	if cells.any(func(cell): return cell in doors or not plan.has(cell)): return false
+	return cells.size()<2 or not plan.inner.has(Plan.edge(cells[0],cells[1]))
+
 func fits(t,o,angle,ignore=null):
+	if not stands(t,o,angle): return false
 	for cell in footprint(t,o,angle):
-		if cell in doors or not Rect2i(Vector2i.ZERO,area).has_point(cell): return false
 		if guests.any(func(g): return g.cell==cell or g.next==cell): return false
 		var owner=anchor(cell)
 		if tiles.has(owner) and owner!=ignore: return false
@@ -551,15 +633,13 @@ func migrate(floor_tiles,preserve=false):
 		if o.get("kind")!="Pinball": continue
 		var placed=false
 		var candidates=[t]
-		for x in area.x:
-			for y in area.y:
-				var alt=Vector2i(x,y)
-				if alt not in doors and not used.has(alt): candidates.append(alt)
+		for alt in plan.cells:
+			if alt not in doors and not used.has(alt): candidates.append(alt)
 		for origin in candidates:
 			for step in 4:
 				var angle=(o.get("turn",0)+step)%4
 				var second=footprint(origin,o,angle)[1]
-				if used.has(second) or second in doors or not Rect2i(Vector2i.ZERO,area).has_point(second): continue
+				if used.has(second) or not stands(origin,o,angle): continue
 				floor_tiles.erase(t)
 				used.erase(t)
 				floor_tiles[origin]=o
@@ -580,7 +660,7 @@ func act(t):
 	if tool==-1 and litter[site].has(t):
 		litter[site].erase(t)
 		return
-	if not Rect2i(Vector2i.ZERO,area).has_point(t) or t in doors: return
+	if not plan.has(t) or t in doors: return
 	if moving!=null:
 		if not fits(t,tiles[moving],turn,moving):
 			hint.text="Blocked • Choose clear floor space or press R"
@@ -648,8 +728,7 @@ func show_menu(title):
 		child.queue_free()
 	var label=Label.new()
 	label.text=title
-	label.modulate=Color("ffcf80")
-	label.add_theme_font_size_override("font_size",19)
+	Style.title(label,21)
 	menu.add_child(label)
 	var close=button(menu,"Close   ×",popup.hide)
 	close.size_flags_horizontal=Control.SIZE_SHRINK_END
@@ -666,7 +745,8 @@ func save_game():
 		hint.text="Could not save"
 		return
 	file.store_var([funds,sites,visits,elapsed,lesson,site,staff,litter,payroll,revenue,day_visits,report,storage,ticket,campaign,receipts,history,debt_days,
-		{"licence":licence_until,"renew":licence_renew,"ratings":ratings.save(),"events":events.save(),"records":folder.records,"opening":folder.opening,"best":best}])
+		{"licence":licence_until,"renew":licence_renew,"ratings":ratings.save(),"events":events.save(),"records":folder.records,"opening":folder.opening,"best":best,
+		"seed":plan_seed,"plans":plans.map(func(p): return p.save() if p else null),"works":works.save()}])
 	hint.text="Museum saved locally"
 
 func confirm_load():
@@ -703,9 +783,17 @@ func load_game():
 	folder.opening=extra.get("opening",data[0])
 	funds=data[0]
 	sites=data[1]
+	# Museums saved before floor plans existed keep their rectangles.
+	plan_seed=extra.get("seed",randi())
+	plans=[null,null,null]
+	if extra.has("plans"): plans=extra.plans.map(func(p): return Plan.restore(p) if p else null)
+	else:
+		for i in sites.size(): plans[i]=Plan.make(SIZES[i],entrances(i))
+	if works.active: works.close()
 	enter_site(data[5])
 	for floor_tiles in sites: migrate(floor_tiles,true)
 	tiles=sites[site]
+	works.restore(extra.get("works",{}))
 	visits=data[2]
 	elapsed=data[3]
 	lesson=data[4]
@@ -732,7 +820,7 @@ func reading(words):
 func exhibit_page(id,level,data,category,page):
 	show_menu(data.name)
 	reading(data.fact+"\n\n"+details(data.name))
-	reading("On display: %d     •     Display level %d     •     Earns £%d per group visit"%[displayed(data.name),level+1,play_fee(id,level)]).modulate=Color("84dbce")
+	reading("On display: %d     •     Display level %d     •     Earns £%d per group visit"%[displayed(data.name),level+1,play_fee(id,level)]).modulate=Color("9fc9b4")
 	button(menu,"Place in the museum   •   £%d"%price_for(id,level),choose.bind(id,level,data)).disabled=funds<price_for(id,level)
 	button(menu,"Back to the catalogue",catalogue.bind(category,page))
 
@@ -746,7 +834,7 @@ func inspect_item(o,t):
 	elif o.id==0: words+="\n\nBASIC was developed at Dartmouth College in 1964\nby John Kemeny and Thomas Kurtz."
 	reading(words)
 	if o.id<2:
-		reading("On display: %d     •     This unit: %d group visits   /   £%d"%[displayed(item_name(o)),o.get("plays",0),o.get("takings",0)]).modulate=Color("84dbce")
+		reading("On display: %d     •     This unit: %d group visits   /   £%d"%[displayed(item_name(o)),o.get("plays",0),o.get("takings",0)]).modulate=Color("9fc9b4")
 	if o.get("kind","Computers" if o.id==0 else "")=="Computers": button(menu,"Museum lesson   /   Learn BASIC",basic)
 	if o.id<2: button(menu,"Play   /   "+GAMES.GAMES[GAMES.pick(o,item_name(o))][0],play.bind(o,t))
 	if o.id==1 and o.get("kind","Arcade") in ["Arcade","Consoles"]: button(menu,"Quick challenge   /   Star Tap",arcade)
@@ -779,9 +867,10 @@ func premises():
 	menu.add_child(info)
 	for i in SITES.size():
 		var price=0 if i<sites.size() else PRICES[i]
-		var title=SITES[i]+"   •   %d × %d tiles   •   "%[SIZES[i].x,SIZES[i].y]+"£%d daily rent   "%([8,28,55][i]+mini(10,int((day()-1)/2))*2)
+		var title=SITES[i]+"   •   %s%d tiles   •   "%["" if plans[i] else "about ",plans[i].cells.size() if plans[i] else SIZES[i].x*SIZES[i].y]+"£%d daily rent   "%([8,28,55][i]+mini(10,int((day()-1)/2))*2)
 		title+=("Buy & move £"+str(price)) if price else ("Current" if i==site else "Move here")
-		button(menu,title,relocate.bind(i)).disabled=i==site or i>sites.size() or funds<price
+		button(menu,title,relocate.bind(i)).disabled=i==site or i>sites.size() or funds<price or works.job.size()>0
+	button(menu,"Building works   •   Change the shape, add rooms and walls",works.open)
 	if storage.size(): button(menu,"Storage   •   %d items"%storage.size(),store_menu)
 
 func play_fee(id,level):
@@ -814,7 +903,7 @@ func catalogue(category,page=0):
 		var tab=button(tabs,groups[i],catalogue.bind(i))
 		tab.custom_minimum_size.x=144
 		if i==category:
-			tab.add_theme_color_override("font_color",Color("7bffda"))
+			tab.add_theme_color_override("font_color",Color("e6c88f"))
 			tab.text="▸  "+groups[i]
 	var list=DATA.get(kind,["Plant|15|Decor","Bench|25|Seating","Coffee & snacks|110|Upgrade to a café","Radio speaker|60|Plays LTBR.FM live. Needs a music licence."])
 	var grid=GridContainer.new()
@@ -824,7 +913,7 @@ func catalogue(category,page=0):
 	body.add_child(grid)
 	var fact=Label.new()
 	fact.text="Click a card to place it, or Info to read more   •   Prices are in-game values"
-	fact.modulate=Color("84dbce")
+	fact.modulate=Color("9fc9b4")
 	menu.add_child(fact)
 	for i in range(page*10,min(list.size(),page*10+10)):
 		var parts=list[i].split("|")
@@ -845,7 +934,7 @@ func catalogue(category,page=0):
 			var more=button(item,"Info",exhibit_page.bind(id,level,data,category,page))
 			more.custom_minimum_size=Vector2(56,34)
 			var badge=more.get_theme_stylebox("normal").duplicate()
-			badge.bg_color=Color("4a7288")
+			badge.bg_color=Color("5b6069")
 			more.add_theme_stylebox_override("normal",badge)
 			more.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT,Control.PRESET_MODE_MINSIZE,10)
 			more.tooltip_text="Read about this exhibit"
@@ -1046,7 +1135,21 @@ func appeal():
 		if o.broken: faults+=1
 		elif o.id<2: models[item_name(o)]=true
 		else: amenities+=1
-	return clampi(45+site*8+mini(36,models.size()*4)+mini(8,amenities*2)-faults*7-litter[site].size()*4,5,100)
+	return clampi(45+site*8+mini(36,models.size()*4)+mini(8,amenities*2)+3*themed()-faults*7-litter[site].size()*4,5,100)
+
+func themed():
+	# Separate rooms with three or more working exhibits of one kind, up to four.
+	if plan.inner.is_empty(): return 0
+	var count=0
+	for space in plan.rooms():
+		var kinds={}
+		var shown=0
+		for t in tiles:
+			if space.has(t) and tiles[t].id<2 and not tiles[t].broken:
+				kinds[events.kind_of(tiles[t])]=true
+				shown+=1
+		if shown>2 and kinds.size()==1: count+=1
+	return mini(4,count)
 
 func fair_price():
 	return 2+site+appeal()/35.0
@@ -1080,23 +1183,27 @@ func has_cafe():
 func enter_site(i):
 	site=i
 	area=SIZES[i]
-	DOOR=Vector2i(area.x/2,area.y-1)
-	doors=[DOOR,DOOR+Vector2i.LEFT,DOOR+Vector2i.RIGHT].slice(0,i+1)
-	room.build(area,i,doors)
+	doors=entrances(i)
+	DOOR=doors[0]
+	if plans[i]==null: plans[i]=Plan.make(area,doors,plan_seed+i if plan_seed else 0,[0,1,0][i])
+	plan=plans[i]
+	room.build(area,i,doors,plan)
+
+func entrances(i):
+	var middle=Vector2i(SIZES[i].x/2,SIZES[i].y-1)
+	return [middle,middle+Vector2i.LEFT,middle+Vector2i.RIGHT].slice(0,i+1)
 
 func store_misfits():
 	# A smaller room or a different doorway can leave items with nowhere to stand.
 	for t in tiles.keys():
-		for cell in footprint(t,tiles[t],tiles[t].get("turn",0)):
-			if cell in doors or not Rect2i(Vector2i.ZERO,area).has_point(cell):
-				storage.append(tiles[t])
-				tiles.erase(t)
-				break
+		if stands(t,tiles[t]): continue
+		storage.append(tiles[t])
+		tiles.erase(t)
 	for t in litter[site].keys():
-		if t in doors or not Rect2i(Vector2i.ZERO,area).has_point(t): litter[site].erase(t)
+		if t in doors or not plan.has(t): litter[site].erase(t)
 
 func relocate(i):
-	if i==site or i>sites.size() or i>=SITES.size() or i<0: return
+	if works.job.size() or i==site or i>sites.size() or i>=SITES.size() or i<0: return
 	if i==sites.size():
 		if funds<PRICES[i]: return
 		funds-=PRICES[i]
@@ -1112,7 +1219,7 @@ func relocate(i):
 	arrival=0
 	select(-1)
 	popup.hide()
-	hint.text="%s   •   %d × %d tiles   •   %d items moved   •   %d in storage"%[SITES[i],area.x,area.y,tiles.size(),storage.size()]
+	hint.text="%s   •   %d tiles   •   %d items moved   •   %d in storage"%[SITES[i],plan.cells.size(),tiles.size(),storage.size()]
 
 func store_menu(page=0):
 	select(-1)
@@ -1139,6 +1246,8 @@ var ratings=preload("res://Ratings.gd").new(self)
 var events=preload("res://Events.gd").new(self)
 var folder=preload("res://Office.gd").new(self)
 var cheats=preload("res://Cheats.gd").new(self)
+var works=preload("res://Works.gd").new(self)
+var sheet=preload("res://Report.gd").new(self)
 const LICENCE_COST=120
 const LICENCE_DAYS=30    # One museum year.
 var licence_until=0      # Last day covered.
@@ -1152,6 +1261,7 @@ var event_choice=HBoxContainer.new()
 
 func build_hud():
 	cheats.build_bar()
+	works.build_panel()
 	rating_button=button(self,"",ratings.menu)
 	rating_button.position=Vector2(1118,82)
 	rating_button.size=Vector2(230,42)
@@ -1160,10 +1270,7 @@ func build_hud():
 	radio_button=button(self,"",radio_menu)
 	radio_button.position=Vector2(18,82)
 	radio_button.tooltip_text="Live radio from LTBR.FM"
-	var style=StyleBoxFlat.new()
-	style.bg_color=Color("142735ee")
-	style.set_corner_radius_all(9)
-	style.set_content_margin_all(12)
+	var style=Style.panel(14)
 	event_card.add_theme_stylebox_override("panel",style)
 	add_child(event_card)
 	var column=VBoxContainer.new()
@@ -1176,6 +1283,7 @@ func build_hud():
 
 func update_hud():
 	if sound.radio.on and radio_blocker()!="": sound.tune(false)
+	rating_button.visible=not works.active
 	rating_button.text=ratings.summary()
 	radio_button.visible=sound.radio.on
 	if sound.radio.on:
@@ -1184,7 +1292,7 @@ func update_hud():
 	if is_instance_valid(radio_info): radio_info.text=radio_text()
 	place_radio()
 	var text=events.status()
-	event_card.visible=text!=""
+	event_card.visible=text!="" and not works.active
 	event_choice.visible=events.offer!=""
 	if event_text.text!=text or event_card.size.x+event_card.position.x!=1348:
 		event_text.text=text
@@ -1255,7 +1363,7 @@ func radio_menu():
 	var note=Label.new()
 	note.text="Live radio by LTBR.FM, London Tower Block Radio. Uses about 58 MB an hour.\nThe licence is game money for the museum. The station is free."
 	note.add_theme_font_size_override("font_size",13)
-	note.modulate=Color("b6c8d3")
+	note.modulate=Style.SOFT
 	menu.add_child(note)
 
 func volume_row(channel):
